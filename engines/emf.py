@@ -1,0 +1,295 @@
+import shutil
+import subprocess
+from dataclasses import dataclass
+from importlib.metadata import version as pkg_version
+from pathlib import Path
+
+from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
+from ezdxf.addons.drawing.frontend import Frontend
+from ezdxf.addons.drawing.layout import Margins, Page, Settings, Units
+from ezdxf.addons.drawing.properties import RenderContext
+from ezdxf.addons.drawing.svg import SVGBackend
+from ezdxf.filemanagement import readfile
+from ezdxf.lldxf.const import DXFError
+
+from core.models import (
+    CadFormat,
+    CadVersion,
+    ConversionRequest,
+    ConversionResult,
+    ConversionStatus,
+)
+from engines.dwg import DwgEngine
+
+DEFAULT_INKSCAPE_CANDIDATES: tuple[Path, ...] = (
+    Path(r"C:\Program Files\Inkscape\bin\inkscape.com"),
+    Path(r"C:\Program Files (x86)\Inkscape\bin\inkscape.com"),
+)
+
+
+@dataclass(slots=True)
+class EmfOptions:
+    margin_mm: float = 2.0
+    scale: float = 1.0
+    fit_page: bool = False
+    background_policy: BackgroundPolicy = BackgroundPolicy.WHITE
+    color_policy: ColorPolicy = ColorPolicy.BLACK
+
+
+class EmfEngine:
+    name: str = "ezdxf+inkscape"
+    version: str = f"ezdxf-{pkg_version('ezdxf')}"
+
+    def __init__(
+        self,
+        inkscape_path: Path | None = None,
+        dwg_engine: DwgEngine | None = None,
+        options: EmfOptions | None = None,
+    ) -> None:
+        self._explicit_inkscape_path = inkscape_path
+        self._dwg_engine = dwg_engine or DwgEngine()
+        self._options = options or EmfOptions()
+
+    def convert(
+        self,
+        request: ConversionRequest,
+        temp_output_path: Path,
+    ) -> ConversionResult:
+        if request.target_format != CadFormat.EMF:
+            return self._error(
+                request,
+                f"EmfEngine solo soporta salida EMF, recibido: {request.target_format}",
+            )
+
+        try:
+            source_format = CadFormat.from_path(request.source_path)
+        except ValueError as exc:
+            return self._error(request, str(exc))
+
+        if source_format == CadFormat.DWG:
+            return self._convert_dwg_to_emf(request, temp_output_path)
+
+        if source_format == CadFormat.DXF:
+            return self._convert_dxf_to_emf(
+                request=request,
+                dxf_path=request.source_path,
+                temp_output_path=temp_output_path,
+            )
+
+        return self._error(
+            request,
+            f"Formato de entrada no soportado por EmfEngine: {source_format}",
+        )
+
+    def _convert_dwg_to_emf(
+        self,
+        request: ConversionRequest,
+        temp_output_path: Path,
+    ) -> ConversionResult:
+        intermediate_dxf = temp_output_path.parent / f"{temp_output_path.stem}_intermediate.dxf"
+        step1_request = ConversionRequest(
+            source_path=request.source_path,
+            output_dir=request.output_dir,
+            target_format=CadFormat.DXF,
+            target_version=CadVersion.V2018,
+            collision_policy=request.collision_policy,
+            timeout_seconds=request.timeout_seconds,
+        )
+        step1 = self._dwg_engine.convert(step1_request, intermediate_dxf)
+        if step1.status == ConversionStatus.ERROR:
+            return step1
+
+        try:
+            step2 = self._convert_dxf_to_emf(
+                request=request,
+                dxf_path=intermediate_dxf,
+                temp_output_path=temp_output_path,
+            )
+        finally:
+            if intermediate_dxf.exists():
+                intermediate_dxf.unlink()
+
+        combined_warnings = [*step1.warnings, *step2.warnings]
+        engine_name = f"{self._dwg_engine.name}+{self.name}"
+        engine_version = f"{step1.engine_version}+{step2.engine_version}"
+
+        if step2.status == ConversionStatus.ERROR:
+            return ConversionResult(
+                request=request,
+                status=ConversionStatus.ERROR,
+                engine_name=engine_name,
+                engine_version=engine_version,
+                warnings=combined_warnings,
+                error=step2.error,
+            )
+
+        status = ConversionStatus.WARNING if combined_warnings else ConversionStatus.OK
+        return ConversionResult(
+            request=request,
+            status=status,
+            engine_name=engine_name,
+            engine_version=engine_version,
+            warnings=combined_warnings,
+        )
+
+    def _convert_dxf_to_emf(
+        self,
+        request: ConversionRequest,
+        dxf_path: Path,
+        temp_output_path: Path,
+    ) -> ConversionResult:
+        inkscape_bin = self._resolve_inkscape_path()
+        if inkscape_bin is None:
+            return self._error(
+                request,
+                "No se encontró Inkscape CLI (inkscape.com) en PATH ni en Program Files.",
+            )
+
+        warnings: list[str] = []
+        svg_path = temp_output_path.parent / f"{temp_output_path.stem}_render.svg"
+
+        try:
+            svg_warnings = self._render_dxf_to_svg(dxf_path, svg_path)
+            warnings.extend(svg_warnings)
+        except (OSError, UnicodeError, DXFError, ValueError) as exc:
+            return self._error(request, f"Error al renderizar DXF a SVG: {exc}")
+
+        try:
+            proc_error = self._export_svg_to_emf(
+                inkscape_bin=inkscape_bin,
+                svg_path=svg_path,
+                emf_path=temp_output_path,
+                timeout_seconds=request.timeout_seconds,
+            )
+        finally:
+            if svg_path.exists():
+                svg_path.unlink()
+
+        if proc_error is not None:
+            return self._error(request, proc_error)
+
+        if not self._is_valid_emf(temp_output_path):
+            return self._error(
+                request,
+                "Inkscape finalizó pero el archivo EMF generado está vacío o no tiene cabecera EMF válida.",
+            )
+
+        status = ConversionStatus.WARNING if warnings else ConversionStatus.OK
+        return ConversionResult(
+            request=request,
+            status=status,
+            engine_name=self.name,
+            engine_version=self.version,
+            warnings=warnings,
+        )
+
+    def _render_dxf_to_svg(self, dxf_path: Path, svg_path: Path) -> list[str]:
+        doc = readfile(dxf_path)
+        msp = doc.modelspace()
+        warnings: list[str] = []
+        if len(msp) == 0:
+            warnings.append("El espacio modelo del DXF está vacío; el EMF generado no contendrá geometría.")
+
+        context = RenderContext(doc)
+        backend = SVGBackend()
+        config = Configuration(
+            background_policy=self._options.background_policy,
+            color_policy=self._options.color_policy,
+        )
+        frontend = Frontend(context, backend, config=config)
+        frontend.draw_layout(msp)
+
+        page = Page(
+            0,
+            0,
+            Units.mm,
+            margins=Margins.all(self._options.margin_mm),
+        )
+        settings = Settings(
+            scale=self._options.scale,
+            fit_page=self._options.fit_page,
+        )
+        try:
+            svg_text = backend.get_string(page, settings=settings)
+        except ValueError as exc:
+            if "empty bounding box" not in str(exc).lower():
+                raise
+            if not warnings:
+                warnings.append(
+                    "El DXF no contiene geometría visible (espacio modelo vacío); se generó un EMF en blanco."
+                )
+            svg_text = (
+                '<svg xmlns="http://www.w3.org/2000/svg" '
+                'width="100mm" height="100mm" viewBox="0 0 100 100"></svg>'
+            )
+
+        svg_path.write_text(svg_text, encoding="utf-8")
+        return warnings
+
+    @staticmethod
+    def _export_svg_to_emf(
+        inkscape_bin: str,
+        svg_path: Path,
+        emf_path: Path,
+        timeout_seconds: float,
+    ) -> str | None:
+        cmd = [
+            inkscape_bin,
+            str(svg_path),
+            "--export-type=emf",
+            f"--export-filename={emf_path}",
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Tiempo de espera agotado ({timeout_seconds}s) ejecutando Inkscape."
+        except OSError as exc:
+            return f"No se pudo lanzar Inkscape: {exc}"
+
+        if proc.returncode != 0:
+            details = proc.stderr.strip() or proc.stdout.strip() or "sin detalles"
+            return f"Inkscape falló (código {proc.returncode}): {details}"
+        return None
+
+    def _resolve_inkscape_path(self) -> str | None:
+        if self._explicit_inkscape_path is not None:
+            return (
+                str(self._explicit_inkscape_path)
+                if self._explicit_inkscape_path.is_file()
+                else None
+            )
+
+        found_com = shutil.which("inkscape.com")
+        if found_com is not None:
+            return found_com
+
+        for candidate in DEFAULT_INKSCAPE_CANDIDATES:
+            if candidate.is_file():
+                return str(candidate)
+
+        return shutil.which("inkscape")
+
+    @staticmethod
+    def _is_valid_emf(path: Path) -> bool:
+        if not path.is_file() or path.stat().st_size < 44:
+            return False
+        with path.open("rb") as fh:
+            header = fh.read(44)
+        return header[:4] == b"\x01\x00\x00\x00" and header[40:44] == b" EMF"
+
+    def _error(self, request: ConversionRequest, message: str) -> ConversionResult:
+        return ConversionResult(
+            request=request,
+            status=ConversionStatus.ERROR,
+            engine_name=self.name,
+            engine_version=self.version,
+            error=message,
+        )
