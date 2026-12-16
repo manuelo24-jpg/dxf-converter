@@ -76,6 +76,7 @@ class ConversionRequest:
     target_version: CadVersion | None = None
     collision_policy: CollisionPolicy = CollisionPolicy.RENAME
     timeout_seconds: float = 60.0
+    explode_regions: bool = False
 
 
 @dataclass(slots=True)

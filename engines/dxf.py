@@ -15,6 +15,7 @@ from core.models import (
     ConversionResult,
     ConversionStatus,
 )
+from engines.acis import explode_regions_in_drawing
 
 DXF_SUPPORTED_TARGET_VERSIONS: tuple[CadVersion, ...] = (
     CadVersion.R12,
@@ -39,6 +40,26 @@ R12_SIMPLIFIED_ENTITIES: frozenset[str] = frozenset(
         "MPOLYGON",
         "ACAD_TABLE",
         "MESH",
+    }
+)
+
+R12_UNSUPPORTED_ENTITIES: frozenset[str] = frozenset(
+    {
+        "REGION",
+        "3DSOLID",
+        "BODY",
+        "SURFACE",
+        "PLANESURFACE",
+        "EXTRUDEDSURFACE",
+        "LOFTEDSURFACE",
+        "REVOLVEDSURFACE",
+        "SWEPTSURFACE",
+        "OLE2FRAME",
+        "IMAGE",
+        "WIPEOUT",
+        "PDFUNDERLAY",
+        "DWFUNDERLAY",
+        "DGNUNDERLAY",
     }
 )
 
@@ -92,9 +113,13 @@ class DxfEngine:
 
         warnings: list[str] = []
         source_version = doc.dxfversion
+        source_entity_count = len(doc.modelspace())
 
         try:
             if target_version == CadVersion.R12:
+                if request.explode_regions:
+                    region_result = explode_regions_in_drawing(doc)
+                    warnings.extend(region_result.warnings)
                 warnings.extend(self._check_r12_simplifications(doc))
                 r12export.saveas(doc, temp_output_path)
             else:
@@ -110,9 +135,14 @@ class DxfEngine:
         except (OSError, DXFError, ValueError) as exc:
             return self._error(request, f"Error al escribir DXF ({target_version}): {exc}")
 
-        validation_error = self._verify_output(temp_output_path, target_version)
+        validation_error, validation_warnings = self._verify_output(
+            temp_output_path,
+            target_version,
+            source_entity_count,
+        )
         if validation_error is not None:
             return self._error(request, validation_error)
+        warnings.extend(validation_warnings)
 
         status = ConversionStatus.WARNING if warnings else ConversionStatus.OK
         return ConversionResult(
@@ -125,35 +155,57 @@ class DxfEngine:
 
     @staticmethod
     def _check_r12_simplifications(doc: Drawing) -> list[str]:
-        counts = Counter(
-            entity.dxftype()
-            for entity in doc.modelspace()
-            if entity.dxftype() in R12_SIMPLIFIED_ENTITIES
-        )
-        if not counts:
-            return []
-        summary = ", ".join(
-            f"{etype} ({count})" for etype, count in sorted(counts.items())
-        )
-        msg = (
-            "Exportación R12 simplifica o explota entidades no nativas de R12: "
-            f"{summary}."
-        )
-        return [msg]
+        warnings: list[str] = []
+        msp_types = [entity.dxftype() for entity in doc.modelspace()]
+
+        simplified_counts = Counter(t for t in msp_types if t in R12_SIMPLIFIED_ENTITIES)
+        if simplified_counts:
+            summary = ", ".join(
+                f"{etype} ({count})" for etype, count in sorted(simplified_counts.items())
+            )
+            warnings.append(
+                "Exportación R12 simplifica o explota entidades no nativas de R12: "
+                f"{summary}."
+            )
+
+        unsupported_counts = Counter(t for t in msp_types if t in R12_UNSUPPORTED_ENTITIES)
+        if unsupported_counts:
+            summary = ", ".join(
+                f"{etype} ({count})" for etype, count in sorted(unsupported_counts.items())
+            )
+            warnings.append(
+                "Exportación R12 omite entidades no soportadas en DXF R12 (posible pérdida de geometría): "
+                f"{summary}."
+            )
+
+        return warnings
 
     @staticmethod
-    def _verify_output(output_path: Path, expected_version: CadVersion) -> str | None:
+    def _verify_output(
+        output_path: Path,
+        expected_version: CadVersion,
+        source_entity_count: int,
+    ) -> tuple[str | None, list[str]]:
         try:
             reloaded = readfile(output_path)
         except (OSError, UnicodeError, DXFError) as exc:
-            return f"El DXF generado no se pudo reabrir para validación: {exc}"
+            return f"El DXF generado no se pudo reabrir para validación: {exc}", []
 
         if reloaded.dxfversion != expected_version.value:
-            return (
+            msg = (
                 f"Versión generada ({reloaded.dxfversion}) distinta de la "
                 f"solicitada ({expected_version.value})."
             )
-        return None
+            return msg, []
+
+        warnings: list[str] = []
+        output_entity_count = len(reloaded.modelspace())
+        if source_entity_count > 0 and output_entity_count == 0:
+            warnings.append(
+                f"El DXF original tenía {source_entity_count} entidad(es), pero el resultado "
+                "tiene 0 entidades en el espacio modelo."
+            )
+        return None, warnings
 
     def _error(self, request: ConversionRequest, message: str) -> ConversionResult:
         return ConversionResult(

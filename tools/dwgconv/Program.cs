@@ -39,6 +39,10 @@ try
     var warnings = new List<string>();
     void OnNotification(object? sender, NotificationEventArgs e)
     {
+        if (e.NotificationType == NotificationType.None)
+        {
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(e.Message))
         {
             warnings.Add($"[{e.NotificationType}] {e.Message}");
@@ -81,6 +85,18 @@ try
     var targetFormat = parsed.TargetFormat.ToLowerInvariant();
     if (targetFormat == "dwg")
     {
+        if (targetVersion >= ACadVersion.AC1018)
+        {
+            var acisError = CheckUnsupportedAcisForDwg(doc, targetVersion);
+            if (acisError is not null)
+            {
+                return WriteResult(
+                    new ConversionOutput(false, sourceVersion, targetVersion.ToString(), acadSharpVersion, DeduplicateWarnings(warnings), acisError),
+                    options,
+                    1
+                );
+            }
+        }
         EnsureValidHeaderReferencesForDwg(doc, warnings);
         using var writer = new DwgWriter(parsed.OutputPath, doc);
         writer.OnNotification += OnNotification;
@@ -95,14 +111,14 @@ try
     else
     {
         return WriteResult(
-            new ConversionOutput(false, sourceVersion, targetVersion.ToString(), acadSharpVersion, warnings, $"Formato de salida no soportado: {parsed.TargetFormat}"),
+            new ConversionOutput(false, sourceVersion, targetVersion.ToString(), acadSharpVersion, DeduplicateWarnings(warnings), $"Formato de salida no soportado: {parsed.TargetFormat}"),
             options,
             1
         );
     }
 
     return WriteResult(
-        new ConversionOutput(true, sourceVersion, targetVersion.ToString(), acadSharpVersion, warnings, null),
+        new ConversionOutput(true, sourceVersion, targetVersion.ToString(), acadSharpVersion, DeduplicateWarnings(warnings), null),
         options,
         0
     );
@@ -114,6 +130,45 @@ catch (Exception ex)
         options,
         1
     );
+}
+
+static string? CheckUnsupportedAcisForDwg(CadDocument doc, ACadVersion targetVersion)
+{
+    var acisNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "REGION",
+        "3DSOLID",
+        "BODY",
+        "SURFACE",
+        "PLANESURFACE",
+        "EXTRUDEDSURFACE",
+        "LOFTEDSURFACE",
+        "REVOLVEDSURFACE",
+        "SWEPTSURFACE",
+    };
+
+    var counts = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    foreach (var entity in doc.Entities)
+    {
+        var objName = entity.ObjectName?.ToUpperInvariant() ?? string.Empty;
+        if (acisNames.Contains(objName))
+        {
+            counts[objName] = counts.TryGetValue(objName, out var c) ? c + 1 : 1;
+        }
+    }
+
+    if (counts.Count == 0)
+    {
+        return null;
+    }
+
+    var summary = string.Join(", ", counts.Select(kv => $"{kv.Key} ({kv.Value})"));
+    if (counts.ContainsKey("REGION") && counts.Count == 1)
+    {
+        return $"El plano contiene entidades ACIS ({summary}) que ACadSharp no puede escribir de forma válida en DWG >= 2004 ({targetVersion}). Usa --version 2000 (AC1015) o activa --explode-regions para descomponerlas a contornos 2D.";
+    }
+
+    return $"El plano contiene entidades ACIS 3D ({summary}) que ACadSharp no puede escribir de forma válida en DWG >= 2004 ({targetVersion}). Usa --version 2000 (AC1015).";
 }
 
 static void EnsureValidHeaderReferencesForDwg(CadDocument doc, List<string> warnings)
@@ -130,6 +185,33 @@ static void EnsureValidHeaderReferencesForDwg(CadDocument doc, List<string> warn
             );
         }
     }
+}
+
+static List<string> DeduplicateWarnings(List<string> rawWarnings)
+{
+    var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+    var order = new List<string>();
+
+    foreach (var warning in rawWarnings)
+    {
+        if (counts.TryGetValue(warning, out var current))
+        {
+            counts[warning] = current + 1;
+        }
+        else
+        {
+            counts[warning] = 1;
+            order.Add(warning);
+        }
+    }
+
+    var result = new List<string>(order.Count);
+    foreach (var warning in order)
+    {
+        var count = counts[warning];
+        result.Add(count > 1 ? $"{warning} (x{count})" : warning);
+    }
+    return result;
 }
 
 static int WriteResult(ConversionOutput output, JsonSerializerOptions options, int exitCode)

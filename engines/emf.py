@@ -19,6 +19,7 @@ from core.models import (
     ConversionResult,
     ConversionStatus,
 )
+from engines.acis import extract_region_edges_to_msp, find_acis_3d_entities
 from engines.dwg import DwgEngine
 
 DEFAULT_INKSCAPE_CANDIDATES: tuple[Path, ...] = (
@@ -187,8 +188,21 @@ class EmfEngine:
         doc = readfile(dxf_path)
         msp = doc.modelspace()
         warnings: list[str] = []
+
         if len(msp) == 0:
-            warnings.append("El espacio modelo del DXF está vacío; el EMF generado no contendrá geometría.")
+            warnings.append(
+                "El espacio modelo del DXF está vacío; el EMF generado no contendrá geometría."
+            )
+        else:
+            region_result = extract_region_edges_to_msp(msp, remove_regions=False)
+            warnings.extend(region_result.warnings)
+
+            acis_3d = find_acis_3d_entities(msp)
+            if acis_3d:
+                summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
+                warnings.append(
+                    f"Entidades ACIS/3D no renderizables a SVG/EMF por ezdxf: {summary}."
+                )
 
         context = RenderContext(doc)
         backend = SVGBackend()

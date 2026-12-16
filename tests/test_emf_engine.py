@@ -122,3 +122,68 @@ def test_corrupt_dxf_to_emf_returns_error(tmp_path: Path) -> None:
 
     assert result.status == ConversionStatus.ERROR
     assert result.error is not None
+
+
+def test_region_dxf_to_emf_warns_on_non_renderable_acis(tmp_path: Path) -> None:
+    source = tmp_path / "region.dxf"
+    doc = new_dxf(dxfversion="R2000")
+    region = doc.modelspace().add_region()
+    region.sat = ["700 0 1 0"]
+    doc.saveas(source)
+
+    converter = _build_converter()
+    result = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "out",
+            target_format=CadFormat.EMF,
+        )
+    )
+
+    assert result.status == ConversionStatus.WARNING
+    assert any("REGION" in warning for warning in result.warnings)
+
+
+def test_planar_region_dxf_to_emf_extracts_edges(tmp_path: Path) -> None:
+    source = tmp_path / "region_cuadrado.dxf"
+    doc = new_dxf(dxfversion="R2000")
+    region = doc.modelspace().add_region()
+    # Rectángulo plano 20x10 en SAT mínimo (4 aristas rectas)
+    region.sat = [
+        "400 18 1 0",
+        "10 test_suite 10 test_acis 0",
+        "1 1e-006 1e-010",
+        "body $-1 $1 $-1 $-1 #",
+        "lump $-1 $-1 $2 $0 #",
+        "shell $-1 $-1 $-1 $3 $-1 $1 #",
+        "face $-1 $-1 $4 $2 $-1 $5 forward double out #",
+        "loop $-1 $-1 $6 $3 #",
+        "plane-surface $-1 0 0 0 0 0 1 1 0 0 forward_v I I I I #",
+        "coedge $-1 $6 $6 $-1 $7 forward $4 $-1 #",
+        "edge $-1 $8 $9 $6 $12 forward #",
+        "vertex $-1 $7 $14 #",
+        "vertex $-1 $7 $15 #",
+        "edge $-1 $9 $11 $6 $13 forward #",
+        "vertex $-1 $10 $16 #",
+        "straight-curve $-1 0 0 0 1 0 0 I I #",
+        "straight-curve $-1 20 0 0 0 1 0 I I #",
+        "point $-1 0 0 0 #",
+        "point $-1 20 0 0 #",
+        "point $-1 20 10 0 #",
+        "End-of-ACIS-data",
+    ]
+    doc.saveas(source)
+
+    converter = _build_converter()
+    result = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "out",
+            target_format=CadFormat.EMF,
+        )
+    )
+
+    assert result.status == ConversionStatus.WARNING
+    assert result.output_path is not None
+    assert any("2 arista(s) 2D" in warning for warning in result.warnings)
+    assert result.output_path.stat().st_size > 436

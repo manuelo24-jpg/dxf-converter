@@ -125,3 +125,93 @@ def test_corrupt_dwg_returns_error(tmp_path: Path) -> None:
     )
     assert result.status == ConversionStatus.ERROR
     assert result.error is not None
+
+
+def _create_planar_region_dxf(path: Path, layer: str = "PERFIL") -> None:
+    doc = new_dxf(dxfversion="R2000")
+    doc.layers.add(layer)
+    region = doc.modelspace().add_region(dxfattribs={"layer": layer})
+    region.sat = [
+        "400 18 1 0",
+        "10 test_suite 10 test_acis 0",
+        "1 1e-006 1e-010",
+        "body $-1 $1 $-1 $-1 #",
+        "lump $-1 $-1 $2 $0 #",
+        "shell $-1 $-1 $-1 $3 $-1 $1 #",
+        "face $-1 $-1 $4 $2 $-1 $5 forward double out #",
+        "loop $-1 $-1 $6 $3 #",
+        "plane-surface $-1 0 0 0 0 0 1 1 0 0 forward_v I I I I #",
+        "coedge $-1 $6 $6 $-1 $7 forward $4 $-1 #",
+        "edge $-1 $8 $9 $6 $12 forward #",
+        "vertex $-1 $7 $14 #",
+        "vertex $-1 $7 $15 #",
+        "edge $-1 $9 $11 $6 $13 forward #",
+        "vertex $-1 $10 $16 #",
+        "straight-curve $-1 0 0 0 1 0 0 I I #",
+        "straight-curve $-1 20 0 0 0 1 0 I I #",
+        "point $-1 0 0 0 #",
+        "point $-1 20 0 0 #",
+        "point $-1 20 10 0 #",
+        "End-of-ACIS-data",
+    ]
+    doc.saveas(path)
+
+
+def test_region_to_dwg_2018_without_explode_returns_error(tmp_path: Path) -> None:
+    source = tmp_path / "region.dxf"
+    _create_planar_region_dxf(source)
+
+    converter = Converter(build_registry())
+    result = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "out",
+            target_format=CadFormat.DWG,
+            target_version=CadVersion.V2018,
+            explode_regions=False,
+        )
+    )
+
+    assert result.status == ConversionStatus.ERROR
+    assert result.error is not None
+    assert "REGION" in result.error
+    assert "--explode-regions" in result.error
+
+
+def test_region_to_dwg_2018_with_explode_preserves_edges_and_layer(tmp_path: Path) -> None:
+    source = tmp_path / "region.dxf"
+    _create_planar_region_dxf(source, layer="PERFIL")
+
+    converter = Converter(build_registry())
+    to_dwg = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "dwg_out",
+            target_format=CadFormat.DWG,
+            target_version=CadVersion.V2018,
+            explode_regions=True,
+        )
+    )
+
+    assert to_dwg.status == ConversionStatus.WARNING
+    assert to_dwg.output_path is not None
+    assert any("REGION" in warning for warning in to_dwg.warnings)
+
+    back_to_dxf = converter.convert(
+        ConversionRequest(
+            source_path=to_dwg.output_path,
+            output_dir=tmp_path / "dxf_out",
+            target_format=CadFormat.DXF,
+            target_version=CadVersion.V2018,
+        )
+    )
+    assert back_to_dxf.status in (ConversionStatus.OK, ConversionStatus.WARNING)
+    assert back_to_dxf.output_path is not None
+
+    from ezdxf.filemanagement import readfile
+
+    reloaded = readfile(back_to_dxf.output_path)
+    entities = list(reloaded.modelspace())
+    assert len(entities) == 2
+    assert all(entity.dxftype() == "LINE" for entity in entities)
+    assert all(entity.dxf.layer == "PERFIL" for entity in entities)

@@ -48,6 +48,12 @@ def parse_args() -> argparse.Namespace:
         choices=[p.value for p in CollisionPolicy],
         help="Política si el archivo destino ya existe",
     )
+    parser.add_argument(
+        "--explode-regions",
+        action="store_true",
+        default=False,
+        help="Descomponer entidades ACIS REGION a contornos 2D (requerido para DWG >= 2004 y DXF R12).",
+    )
     return parser.parse_args()
 
 
@@ -64,6 +70,7 @@ def main() -> int:
         target_format=target_format,
         target_version=target_version,
         collision_policy=CollisionPolicy(args.collision),
+        explode_regions=bool(args.explode_regions),
     )
 
     converter = Converter(build_registry())
