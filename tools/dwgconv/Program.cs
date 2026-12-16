@@ -185,6 +185,45 @@ static void EnsureValidHeaderReferencesForDwg(CadDocument doc, List<string> warn
             );
         }
     }
+
+    var currentTextStyle = doc.Header.CurrentTextStyleName;
+    if (!string.IsNullOrEmpty(currentTextStyle) && !doc.TextStyles.Contains(currentTextStyle))
+    {
+        var fallback = doc.TextStyles.FirstOrDefault();
+        if (fallback is not null)
+        {
+            doc.Header.CurrentTextStyleName = fallback.Name;
+            warnings.Add(
+                $"[Warning] Estilo de texto de cabecera '{currentTextStyle}' no existe en STYLE; ajustado a '{fallback.Name}' para compatibilidad DWG."
+            );
+        }
+    }
+
+    var currentLineType = doc.Header.CurrentLineTypeName;
+    if (!string.IsNullOrEmpty(currentLineType) && !doc.LineTypes.Contains(currentLineType))
+    {
+        var fallback = doc.LineTypes.FirstOrDefault();
+        if (fallback is not null)
+        {
+            doc.Header.CurrentLineTypeName = fallback.Name;
+            warnings.Add(
+                $"[Warning] Tipo de línea de cabecera '{currentLineType}' no existe en LTYPE; ajustado a '{fallback.Name}' para compatibilidad DWG."
+            );
+        }
+    }
+
+    var currentLayer = doc.Header.CurrentLayerName;
+    if (!string.IsNullOrEmpty(currentLayer) && !doc.Layers.Contains(currentLayer))
+    {
+        var fallback = doc.Layers.FirstOrDefault();
+        if (fallback is not null)
+        {
+            doc.Header.CurrentLayerName = fallback.Name;
+            warnings.Add(
+                $"[Warning] Capa de cabecera '{currentLayer}' no existe en LAYER; ajustada a '{fallback.Name}' para compatibilidad DWG."
+            );
+        }
+    }
 }
 
 static List<string> DeduplicateWarnings(List<string> rawWarnings)

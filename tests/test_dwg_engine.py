@@ -215,3 +215,27 @@ def test_region_to_dwg_2018_with_explode_preserves_edges_and_layer(tmp_path: Pat
     assert len(entities) == 2
     assert all(entity.dxftype() == "LINE" for entity in entities)
     assert all(entity.dxf.layer == "PERFIL" for entity in entities)
+
+
+def test_missing_header_references_adjusted_with_warning(tmp_path: Path) -> None:
+    source = tmp_path / "missing_refs.dxf"
+    doc = new_dxf(dxfversion="R2018")
+    doc.modelspace().add_line((0, 0), (50, 0))
+    doc.header["$TEXTSTYLE"] = "ESTILO_INEXISTENTE"
+    doc.header["$CLAYER"] = "CAPA_INEXISTENTE"
+    doc.saveas(source)
+
+    converter = Converter(build_registry())
+    result = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "out",
+            target_format=CadFormat.DWG,
+            target_version=CadVersion.V2018,
+        )
+    )
+
+    assert result.status == ConversionStatus.WARNING
+    assert result.output_path is not None
+    assert any("ESTILO_INEXISTENTE" in w for w in result.warnings)
+    assert any("CAPA_INEXISTENTE" in w for w in result.warnings)
