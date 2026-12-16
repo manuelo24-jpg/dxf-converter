@@ -2,6 +2,8 @@ import json
 import logging
 import shutil
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -135,6 +137,27 @@ class DwgEngine:
             target_version=target_version,
         )
 
+    @contextmanager
+    def temp_dxf_from_dwg(
+        self,
+        request: ConversionRequest,
+        work_dir: Path,
+        stem: str,
+    ) -> Iterator[tuple[Path, ConversionResult]]:
+        intermediate_dxf = work_dir / f"{stem}_intermediate.dxf"
+        step1 = self._run_direct(
+            request=request,
+            input_path=request.source_path,
+            output_path=intermediate_dxf,
+            target_format=CadFormat.DXF,
+            target_version=CadVersion.V2018,
+        )
+        try:
+            yield intermediate_dxf, step1
+        finally:
+            if intermediate_dxf.exists():
+                intermediate_dxf.unlink()
+
     def _convert_to_dwg_exploding_regions(
         self,
         request: ConversionRequest,
@@ -146,69 +169,75 @@ class DwgEngine:
         except ValueError as exc:
             return self._error(request, str(exc))
 
-        temp_files: list[Path] = []
-        prior_warnings: list[str] = []
-
-        try:
-            if source_format == CadFormat.DWG:
-                intermediate_dxf = (
-                    temp_output_path.parent / f"{temp_output_path.stem}_from_dwg.dxf"
-                )
-                temp_files.append(intermediate_dxf)
-                step1 = self._run_direct(
-                    request=request,
-                    input_path=request.source_path,
-                    output_path=intermediate_dxf,
-                    target_format=CadFormat.DXF,
-                    target_version=CadVersion.V2018,
-                )
+        if source_format == CadFormat.DWG:
+            with self.temp_dxf_from_dwg(
+                request, temp_output_path.parent, temp_output_path.stem
+            ) as (intermediate_dxf, step1):
                 if step1.status == ConversionStatus.ERROR:
                     return step1
-                prior_warnings.extend(step1.warnings)
-                dxf_to_inspect = intermediate_dxf
-            else:
-                dxf_to_inspect = request.source_path
-
-            try:
-                doc = readfile(dxf_to_inspect)
-            except (OSError, UnicodeError, DXFError) as exc:
-                return self._error(
-                    request,
-                    f"No se pudo leer el DXF para descomponer REGION: {exc}",
-                )
-
-            msp = doc.modelspace()
-            acis_3d = find_acis_3d_entities(msp)
-            if acis_3d:
-                summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
-                return self._error(
-                    request,
-                    f"El plano contiene entidades ACIS 3D no descomponibles a 2D ({summary}) "
-                    f"incompatibles con DWG >= 2004 ({target_version.value}). Usa --version 2000.",
-                )
-
-            region_result = explode_regions_in_drawing(doc)
-            if region_result.regions_total == 0:
-                return self._run_direct(
+                return self._explode_dxf_and_write_dwg(
                     request=request,
-                    input_path=request.source_path,
-                    output_path=temp_output_path,
-                    target_format=CadFormat.DWG,
+                    dxf_to_inspect=intermediate_dxf,
+                    temp_output_path=temp_output_path,
                     target_version=target_version,
+                    prior_warnings=step1.warnings,
                 )
 
-            if region_result.regions_failed > 0:
-                return self._error(
-                    request,
-                    f"No se pudieron descomponer {region_result.regions_failed} entidad(es) "
-                    f"REGION a contornos 2D para DWG >= 2004 ({target_version.value}). "
-                    "Usa --version 2000 (AC1015).",
-                )
+        return self._explode_dxf_and_write_dwg(
+            request=request,
+            dxf_to_inspect=request.source_path,
+            temp_output_path=temp_output_path,
+            target_version=target_version,
+            prior_warnings=[],
+        )
 
-            exploded_dxf = temp_output_path.parent / f"{temp_output_path.stem}_exploded.dxf"
-            temp_files.append(exploded_dxf)
+    def _explode_dxf_and_write_dwg(
+        self,
+        *,
+        request: ConversionRequest,
+        dxf_to_inspect: Path,
+        temp_output_path: Path,
+        target_version: CadVersion,
+        prior_warnings: list[str],
+    ) -> ConversionResult:
+        try:
+            doc = readfile(dxf_to_inspect)
+        except (OSError, UnicodeError, DXFError) as exc:
+            return self._error(
+                request,
+                f"No se pudo leer el DXF para descomponer REGION: {exc}",
+            )
+
+        acis_3d = find_acis_3d_entities(doc.modelspace())
+        if acis_3d:
+            summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
+            return self._error(
+                request,
+                f"El plano contiene entidades ACIS 3D no descomponibles a 2D ({summary}) "
+                f"incompatibles con DWG >= 2004 ({target_version.value}). Usa --version 2000.",
+            )
+
+        region_result = explode_regions_in_drawing(doc)
+        if region_result.regions_total == 0:
+            return self._run_direct(
+                request=request,
+                input_path=request.source_path,
+                output_path=temp_output_path,
+                target_format=CadFormat.DWG,
+                target_version=target_version,
+            )
+
+        if region_result.regions_failed > 0:
+            return self._error(
+                request,
+                f"No se pudieron descomponer {region_result.regions_failed} entidad(es) "
+                f"REGION a contornos 2D para DWG >= 2004 ({target_version.value}). "
+                "Usa --version 2000 (AC1015).",
+            )
+
+        exploded_dxf = temp_output_path.parent / f"{temp_output_path.stem}_exploded.dxf"
+        try:
             doc.saveas(exploded_dxf)
-
             final_step = self._run_direct(
                 request=request,
                 input_path=exploded_dxf,
@@ -216,50 +245,44 @@ class DwgEngine:
                 target_format=CadFormat.DWG,
                 target_version=target_version,
             )
-            combined_warnings = [
-                *prior_warnings,
-                *region_result.warnings,
-                *final_step.warnings,
-            ]
-            if final_step.status == ConversionStatus.ERROR:
-                return ConversionResult(
-                    request=request,
-                    status=ConversionStatus.ERROR,
-                    engine_name=final_step.engine_name,
-                    engine_version=final_step.engine_version,
-                    warnings=combined_warnings,
-                    error=final_step.error,
-                )
+        finally:
+            if exploded_dxf.exists():
+                exploded_dxf.unlink()
 
+        combined_warnings = [
+            *prior_warnings,
+            *region_result.warnings,
+            *final_step.warnings,
+        ]
+        if final_step.status == ConversionStatus.ERROR:
             return ConversionResult(
                 request=request,
-                status=ConversionStatus.WARNING,
+                status=ConversionStatus.ERROR,
                 engine_name=final_step.engine_name,
                 engine_version=final_step.engine_version,
                 warnings=combined_warnings,
+                error=final_step.error,
             )
-        finally:
-            for path in temp_files:
-                if path.exists():
-                    path.unlink()
+
+        return ConversionResult(
+            request=request,
+            status=ConversionStatus.WARNING,
+            engine_name=final_step.engine_name,
+            engine_version=final_step.engine_version,
+            warnings=combined_warnings,
+        )
 
     def _convert_dwg_to_r12(
         self,
         request: ConversionRequest,
         temp_output_path: Path,
     ) -> ConversionResult:
-        intermediate_dxf = temp_output_path.parent / f"{temp_output_path.stem}_intermediate.dxf"
-        step1 = self._run_direct(
-            request=request,
-            input_path=request.source_path,
-            output_path=intermediate_dxf,
-            target_format=CadFormat.DXF,
-            target_version=CadVersion.V2018,
-        )
-        if step1.status == ConversionStatus.ERROR:
-            return step1
+        with self.temp_dxf_from_dwg(
+            request, temp_output_path.parent, temp_output_path.stem
+        ) as (intermediate_dxf, step1):
+            if step1.status == ConversionStatus.ERROR:
+                return step1
 
-        try:
             dxf_request = ConversionRequest(
                 source_path=intermediate_dxf,
                 output_dir=request.output_dir,
@@ -270,9 +293,6 @@ class DwgEngine:
                 explode_regions=request.explode_regions,
             )
             step2 = self._dxf_engine.convert(dxf_request, temp_output_path)
-        finally:
-            if intermediate_dxf.exists():
-                intermediate_dxf.unlink()
 
         combined_warnings = [*step1.warnings, *step2.warnings]
         if step2.status == ConversionStatus.ERROR:

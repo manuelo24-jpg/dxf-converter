@@ -14,7 +14,6 @@ from ezdxf.lldxf.const import DXFError
 
 from core.models import (
     CadFormat,
-    CadVersion,
     ConversionRequest,
     ConversionResult,
     ConversionStatus,
@@ -87,28 +86,17 @@ class EmfEngine:
         request: ConversionRequest,
         temp_output_path: Path,
     ) -> ConversionResult:
-        intermediate_dxf = temp_output_path.parent / f"{temp_output_path.stem}_intermediate.dxf"
-        step1_request = ConversionRequest(
-            source_path=request.source_path,
-            output_dir=request.output_dir,
-            target_format=CadFormat.DXF,
-            target_version=CadVersion.V2018,
-            collision_policy=request.collision_policy,
-            timeout_seconds=request.timeout_seconds,
-        )
-        step1 = self._dwg_engine.convert(step1_request, intermediate_dxf)
-        if step1.status == ConversionStatus.ERROR:
-            return step1
+        with self._dwg_engine.temp_dxf_from_dwg(
+            request, temp_output_path.parent, temp_output_path.stem
+        ) as (intermediate_dxf, step1):
+            if step1.status == ConversionStatus.ERROR:
+                return step1
 
-        try:
             step2 = self._convert_dxf_to_emf(
                 request=request,
                 dxf_path=intermediate_dxf,
                 temp_output_path=temp_output_path,
             )
-        finally:
-            if intermediate_dxf.exists():
-                intermediate_dxf.unlink()
 
         combined_warnings = [*step1.warnings, *step2.warnings]
         engine_name = f"{self._dwg_engine.name}+{self.name}"

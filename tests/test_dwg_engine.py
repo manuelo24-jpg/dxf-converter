@@ -3,9 +3,10 @@ from pathlib import Path
 from ezdxf.filemanagement import new as new_dxf
 
 from core.converter import Converter
+from core.factory import build_registry
 from core.models import CadFormat, CadVersion, ConversionRequest, ConversionStatus
+from core.factory import build_registry
 from engines.dxf import inspect_dxf
-from main import build_registry
 
 
 def _create_sample_dxf(path: Path, version: str = "R2018", with_spline: bool = False) -> None:

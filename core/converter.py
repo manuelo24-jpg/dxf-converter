@@ -12,13 +12,22 @@ from core.models import (
     ConversionStatus,
 )
 from core.registry import RouteRegistry
+from core.validation import validate_dxf_output
 
 logger = logging.getLogger(__name__)
 
 
 class Converter:
-    def __init__(self, registry: RouteRegistry) -> None:
+    def __init__(
+        self,
+        registry: RouteRegistry,
+        *,
+        enable_validation: bool = True,
+        bbox_rel_tolerance: float = 1e-3,
+    ) -> None:
         self._registry = registry
+        self._enable_validation = enable_validation
+        self._bbox_rel_tolerance = bbox_rel_tolerance
 
     def convert(self, request: ConversionRequest) -> ConversionResult:
         start = time.perf_counter()
@@ -78,6 +87,29 @@ class Converter:
                         engine_name=engine.name,
                         engine_version=engine.version,
                     )
+
+                if self._enable_validation and request.target_format == CadFormat.DXF:
+                    validation = validate_dxf_output(
+                        source_path=request.source_path,
+                        output_path=temp_output,
+                        target_version=request.target_version,
+                        bbox_rel_tolerance=self._bbox_rel_tolerance,
+                        prior_warnings=result.warnings,
+                    )
+                    if validation.status == ConversionStatus.ERROR:
+                        return ConversionResult(
+                            request=request,
+                            status=ConversionStatus.ERROR,
+                            engine_name=result.engine_name or engine.name,
+                            engine_version=result.engine_version or engine.version,
+                            duration_seconds=time.perf_counter() - start,
+                            warnings=[*result.warnings, *validation.warnings],
+                            error=validation.error,
+                        )
+                    if validation.warnings:
+                        result.warnings.extend(validation.warnings)
+                        if result.status == ConversionStatus.OK:
+                            result.status = ConversionStatus.WARNING
 
                 final_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(temp_output), str(final_path))

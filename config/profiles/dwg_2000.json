@@ -1,0 +1,9 @@
+{
+  "name": "dwg_2000",
+  "description": "Conversión a DWG 2000 (AC1015), máxima compatibilidad incluyendo entidades ACIS REGION.",
+  "target_format": "dwg",
+  "target_version": "2000",
+  "collision_policy": "rename",
+  "explode_regions": false,
+  "timeout_seconds": 60.0
+}

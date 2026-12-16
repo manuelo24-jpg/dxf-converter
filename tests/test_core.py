@@ -32,7 +32,7 @@ def test_conversion_creates_output_and_protects_original(tmp_path: Path) -> None
 
     registry = RouteRegistry()
     registry.register(CadFormat.DXF, CadFormat.DXF, FakeEngine(), CadVersion.R12)
-    converter = Converter(registry)
+    converter = Converter(registry, enable_validation=False)
 
     request = ConversionRequest(
         source_path=source,
