@@ -1,5 +1,8 @@
+import base64
+import io
 import re
 import struct
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,9 +88,24 @@ def _render_dwg_preview(source_path: Path, *, timeout_seconds: float) -> Preview
             return preview
 
 
+_EMF_RASTER_MAX_DIM_PX = 2400
+_EMF_RASTER_MIN_DPI = 12
+_EMF_RASTER_MAX_DPI = 1200
+
+
 def _render_emf_preview(source_path: Path, *, timeout_seconds: float) -> PreviewData:
+    if not EmfEngine.is_valid_emf(source_path):
+        return PreviewData(
+            source_format="EMF",
+            error="El archivo EMF no es válido o está corrupto.",
+        )
+
     emf_engine = EmfEngine()
     width, height = _read_emf_frame_mm(source_path)
+
+    if not emf_engine.has_inkscape():
+        return _render_emf_preview_raster(source_path, width_mm=width, height_mm=height)
+
     with tempfile.TemporaryDirectory(prefix="cadpreview_") as tmp_dir:
         svg_path = Path(tmp_dir) / f"{source_path.stem}.svg"
         error = emf_engine.export_emf_to_svg(
@@ -95,12 +113,16 @@ def _render_emf_preview(source_path: Path, *, timeout_seconds: float) -> Preview
             svg_path,
             timeout_seconds=timeout_seconds,
         )
-        if error is not None:
-            return PreviewData(source_format="EMF", error=error)
-        if not svg_path.is_file():
+        if error is not None or not svg_path.is_file():
+            if sys.platform == "win32":
+                return _render_emf_preview_raster(
+                    source_path,
+                    width_mm=width,
+                    height_mm=height,
+                )
             return PreviewData(
                 source_format="EMF",
-                error="Inkscape no generó el archivo SVG de vista previa.",
+                error=error or "Inkscape no generó el archivo SVG de vista previa.",
             )
         raw_svg = svg_path.read_text(encoding="utf-8", errors="replace")
         svg_text, svg_w_mm, svg_h_mm = _normalize_emf_svg(raw_svg)
@@ -111,6 +133,85 @@ def _render_emf_preview(source_path: Path, *, timeout_seconds: float) -> Preview
             width=width if width is not None else svg_w_mm,
             height=height if height is not None else svg_h_mm,
         )
+
+
+def _render_emf_preview_raster(
+    source_path: Path,
+    *,
+    width_mm: float | None,
+    height_mm: float | None,
+) -> PreviewData:
+    if sys.platform != "win32":
+        return PreviewData(
+            source_format="EMF",
+            error="No se encontró Inkscape para previsualizar archivos EMF.",
+        )
+
+    from PIL import Image, UnidentifiedImageError, WmfImagePlugin
+
+    try:
+        with Image.open(source_path) as img:
+            orig_w, orig_h = img.size
+            if orig_w <= 0 or orig_h <= 0:
+                return PreviewData(
+                    source_format="EMF",
+                    error="El archivo EMF no tiene dimensiones válidas.",
+                )
+
+            raw_dpi = img.info.get("dpi", (96.0, 96.0))
+            if isinstance(raw_dpi, tuple) and len(raw_dpi) == 2:
+                base_dpi = max(float(raw_dpi[0]), float(raw_dpi[1]))
+            else:
+                base_dpi = float(raw_dpi) if isinstance(raw_dpi, (int, float)) else 96.0
+            if base_dpi <= 0:
+                base_dpi = 96.0
+
+            longest = max(orig_w, orig_h)
+            target_dpi = round(base_dpi * (_EMF_RASTER_MAX_DIM_PX / longest))
+            target_dpi = max(_EMF_RASTER_MIN_DPI, min(_EMF_RASTER_MAX_DPI, target_dpi))
+
+            if isinstance(img, WmfImagePlugin.WmfStubImageFile):
+                img.load(dpi=target_dpi)
+            else:
+                img.load()
+
+            if max(img.size) > _EMF_RASTER_MAX_DIM_PX * 2:
+                img.thumbnail(
+                    (_EMF_RASTER_MAX_DIM_PX, _EMF_RASTER_MAX_DIM_PX),
+                    Image.Resampling.LANCZOS,
+                )
+
+            final_w, final_h = img.size
+            buffer = io.BytesIO()
+            img.convert("RGB").save(buffer, format="PNG")
+            encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    except (OSError, UnidentifiedImageError, ValueError) as exc:
+        return PreviewData(
+            source_format="EMF",
+            error=f"No se pudo previsualizar el EMF sin Inkscape: {exc}",
+        )
+
+    svg_text = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'width="{final_w}" height="{final_h}" '
+        f'viewBox="0 0 {final_w} {final_h}" '
+        f'preserveAspectRatio="xMidYMid meet">'
+        f'<image href="data:image/png;base64,{encoded}" '
+        f'x="0" y="0" width="{final_w}" height="{final_h}" />'
+        f"</svg>"
+    )
+    resolved_w = width_mm if width_mm is not None else round(final_w * 25.4 / target_dpi, 2)
+    resolved_h = height_mm if height_mm is not None else round(final_h * 25.4 / target_dpi, 2)
+    return PreviewData(
+        svg_text=svg_text,
+        source_format="EMF",
+        entity_count=0,
+        width=resolved_w,
+        height=resolved_h,
+        warnings=[
+            "Inkscape no está instalado: vista previa rasterizada nativa (Windows)."
+        ],
+    )
 
 
 def _render_dxf_preview(dxf_path: Path, *, source_format: str) -> PreviewData:

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
 from ezdxf.filemanagement import new as new_dxf
 
 from core.models import CadFormat, ConversionRequest, ConversionStatus
@@ -108,6 +109,31 @@ def test_render_cad_preview_svg_emf_roundtrip(tmp_path: Path) -> None:
     assert preview.entity_count == 2
     assert preview.width is not None and preview.width > 100
     assert preview.height is not None and preview.height > 50
+
+
+def test_render_cad_preview_svg_emf_without_inkscape_uses_raster_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "pieza.dxf"
+    emf_path = tmp_path / "pieza.emf"
+    _create_sample_dxf(source)
+
+    req = ConversionRequest(source_path=source, output_dir=tmp_path, target_format=CadFormat.EMF)
+    res = EmfEngine().convert(req, emf_path)
+    assert res.status == ConversionStatus.OK
+
+    monkeypatch.setattr(EmfEngine, "_resolve_inkscape_path", lambda _self: None)
+    preview = render_cad_preview_svg(emf_path)
+    assert preview.error is None
+    assert preview.source_format == "EMF"
+    assert preview.svg_text is not None
+    assert "<svg" in preview.svg_text
+    assert 'href="data:image/png;base64,' in preview.svg_text
+    assert 'preserveAspectRatio="xMidYMid meet"' in preview.svg_text
+    assert preview.width is not None and preview.width > 100
+    assert preview.height is not None and preview.height > 50
+    assert any("rasterizada" in w for w in preview.warnings)
 
 
 def test_bridge_start_batch_emits_events_and_exports_reports(tmp_path: Path) -> None:

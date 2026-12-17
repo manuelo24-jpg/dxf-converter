@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from ezdxf.filemanagement import new as new_dxf
 
 from core.converter import Converter
@@ -187,3 +188,57 @@ def test_planar_region_dxf_to_emf_extracts_edges(tmp_path: Path) -> None:
     assert result.output_path is not None
     assert any("2 arista(s) 2D" in warning for warning in result.warnings)
     assert result.output_path.stat().st_size > 436
+
+
+def test_dxf_and_dwg_to_emf_without_inkscape_uses_native_gdi32(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.preview import _read_emf_frame_mm, render_cad_preview_svg
+
+    monkeypatch.setattr(EmfEngine, "_resolve_inkscape_path", lambda _self: None)
+    converter = _build_converter()
+    out_dir = tmp_path / "out"
+
+    source_dxf = tmp_path / "pieza.dxf"
+    _create_sample_dxf(source_dxf)
+
+    dxf_emf = converter.convert(
+        ConversionRequest(
+            source_path=source_dxf,
+            output_dir=out_dir,
+            target_format=CadFormat.EMF,
+        )
+    )
+    assert dxf_emf.status == ConversionStatus.OK
+    assert dxf_emf.engine_name == "ezdxf+gdi32"
+    assert dxf_emf.output_path is not None
+    assert EmfEngine.is_valid_emf(dxf_emf.output_path)
+    assert _read_emf_frame_mm(dxf_emf.output_path) == (104.0, 54.0)
+
+    preview = render_cad_preview_svg(dxf_emf.output_path)
+    assert preview.error is None
+    assert preview.svg_text is not None
+    assert 'href="data:image/png;base64,' in preview.svg_text
+
+    dwg_res = converter.convert(
+        ConversionRequest(
+            source_path=source_dxf,
+            output_dir=out_dir,
+            target_format=CadFormat.DWG,
+            target_version=CadVersion.V2018,
+        )
+    )
+    assert dwg_res.output_path is not None
+
+    dwg_emf = converter.convert(
+        ConversionRequest(
+            source_path=dwg_res.output_path,
+            output_dir=out_dir,
+            target_format=CadFormat.EMF,
+        )
+    )
+    assert dwg_emf.status in (ConversionStatus.OK, ConversionStatus.WARNING)
+    assert dwg_emf.engine_name == "acadsharp+ezdxf+gdi32"
+    assert dwg_emf.output_path is not None
+    assert EmfEngine.is_valid_emf(dwg_emf.output_path)

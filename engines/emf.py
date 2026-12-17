@@ -21,8 +21,13 @@ from core.models import (
 )
 from engines.acis import extract_region_edges_to_msp, find_acis_3d_entities
 from engines.dwg import DwgEngine
+from engines.emf_gdi import export_document_to_emf_gdi
 
 _NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+_INKSCAPE_MISSING_ERROR = (
+    "No se encontró Inkscape CLI (inkscape.com) en PATH ni en Program Files. "
+    "Instala Inkscape para exportar a EMF."
+)
 
 DEFAULT_INKSCAPE_CANDIDATES: tuple[Path, ...] = (
     Path(r"C:\Program Files\Inkscape\bin\inkscape.com"),
@@ -89,6 +94,9 @@ class EmfEngine:
         request: ConversionRequest,
         temp_output_path: Path,
     ) -> ConversionResult:
+        if self._resolve_inkscape_path() is None and sys.platform != "win32":
+            return self._error(request, _INKSCAPE_MISSING_ERROR)
+
         with self._dwg_engine.temp_dxf_from_dwg(
             request, temp_output_path.parent, temp_output_path.stem
         ) as (intermediate_dxf, step1):
@@ -119,7 +127,7 @@ class EmfEngine:
         return ConversionResult(
             request=request,
             status=status,
-            engine_name=engine_name,
+            engine_name=f"{self._dwg_engine.name}+{step2.engine_name}",
             engine_version=engine_version,
             warnings=combined_warnings,
         )
@@ -132,10 +140,9 @@ class EmfEngine:
     ) -> ConversionResult:
         inkscape_bin = self._resolve_inkscape_path()
         if inkscape_bin is None:
-            return self._error(
-                request,
-                "No se encontró Inkscape CLI (inkscape.com) en PATH ni en Program Files.",
-            )
+            if sys.platform != "win32":
+                return self._error(request, _INKSCAPE_MISSING_ERROR)
+            return self._convert_dxf_to_emf_native(request, dxf_path, temp_output_path)
 
         warnings: list[str] = []
         svg_path = temp_output_path.parent / f"{temp_output_path.stem}_render.svg"
@@ -171,6 +178,61 @@ class EmfEngine:
             request=request,
             status=status,
             engine_name=self.name,
+            engine_version=self.version,
+            warnings=warnings,
+        )
+
+    def _convert_dxf_to_emf_native(
+        self,
+        request: ConversionRequest,
+        dxf_path: Path,
+        temp_output_path: Path,
+    ) -> ConversionResult:
+        warnings: list[str] = []
+        try:
+            doc = readfile(dxf_path)
+            msp = doc.modelspace()
+            if len(msp) == 0:
+                warnings.append(
+                    "El espacio modelo del DXF está vacío; el EMF generado no contendrá geometría."
+                )
+            else:
+                region_result = extract_region_edges_to_msp(msp, remove_regions=False)
+                warnings.extend(region_result.warnings)
+
+                acis_3d = find_acis_3d_entities(msp)
+                if acis_3d:
+                    summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
+                    warnings.append(
+                        f"Entidades ACIS/3D no renderizables a EMF por ezdxf: {summary}."
+                    )
+
+            has_geometry = export_document_to_emf_gdi(
+                doc,
+                temp_output_path,
+                margin_mm=self._options.margin_mm,
+                scale=self._options.scale,
+                background_policy=self._options.background_policy,
+                color_policy=self._options.color_policy,
+            )
+            if not has_geometry and not warnings:
+                warnings.append(
+                    "El DXF no contiene geometría visible (espacio modelo vacío); se generó un EMF en blanco."
+                )
+        except (OSError, UnicodeError, DXFError, ValueError, RuntimeError) as exc:
+            return self._error(request, f"Error al exportar EMF nativo (GDI32): {exc}")
+
+        if not self._is_valid_emf(temp_output_path):
+            return self._error(
+                request,
+                "El archivo EMF nativo generado está vacío o no tiene cabecera EMF válida.",
+            )
+
+        status = ConversionStatus.WARNING if warnings else ConversionStatus.OK
+        return ConversionResult(
+            request=request,
+            status=status,
+            engine_name="ezdxf+gdi32",
             engine_version=self.version,
             warnings=warnings,
         )
@@ -230,6 +292,10 @@ class EmfEngine:
 
         svg_path.write_text(svg_text, encoding="utf-8")
         return warnings
+
+    def has_inkscape(self) -> bool:
+        """Indica si el ejecutable CLI de Inkscape está disponible en el sistema."""
+        return self._resolve_inkscape_path() is not None
 
     def export_emf_to_svg(
         self,
@@ -312,12 +378,14 @@ class EmfEngine:
         return shutil.which("inkscape")
 
     @staticmethod
-    def _is_valid_emf(path: Path) -> bool:
+    def is_valid_emf(path: Path) -> bool:
         if not path.is_file() or path.stat().st_size < 44:
             return False
         with path.open("rb") as fh:
             header = fh.read(44)
         return header[:4] == b"\x01\x00\x00\x00" and header[40:44] == b" EMF"
+
+    _is_valid_emf = is_valid_emf
 
     def _error(self, request: ConversionRequest, message: str) -> ConversionResult:
         return ConversionResult(

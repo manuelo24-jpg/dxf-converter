@@ -6,9 +6,10 @@ from typing import Any
 from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy
 
 from core.models import CadFormat, CadVersion, CollisionPolicy
+from core.paths import get_resource_path
 from engines.emf import EmfOptions
 
-DEFAULT_PROFILES_DIR: Path = Path(__file__).resolve().parent.parent / "config" / "profiles"
+DEFAULT_PROFILES_DIR: Path = get_resource_path("config", "profiles")
 
 _BACKGROUND_POLICIES: dict[str, BackgroundPolicy] = {
     "white": BackgroundPolicy.WHITE,
@@ -37,7 +38,7 @@ class ConversionProfile:
 
 
 def list_profiles(profiles_dir: Path | None = None) -> list[str]:
-    base_dir = profiles_dir or DEFAULT_PROFILES_DIR
+    base_dir = profiles_dir if profiles_dir is not None else get_resource_path("config", "profiles")
     if not base_dir.is_dir():
         return []
     return sorted(p.stem for p in base_dir.glob("*.json"))
@@ -67,7 +68,7 @@ def _resolve_profile_path(name_or_path: str | Path, profiles_dir: Path | None) -
     if candidate.is_file():
         return candidate
 
-    base_dir = profiles_dir or DEFAULT_PROFILES_DIR
+    base_dir = profiles_dir if profiles_dir is not None else get_resource_path("config", "profiles")
     if candidate.suffix.lower() == ".json":
         return base_dir / candidate.name
     return base_dir / f"{candidate.name}.json"

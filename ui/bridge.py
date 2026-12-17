@@ -25,6 +25,7 @@ from core.models import (
     ConversionResult,
     ConversionStatus,
 )
+from core.paths import get_default_output_dir
 from core.preview import render_cad_preview_svg
 from core.profiles import ConversionProfile, list_profiles, load_profile
 
@@ -58,7 +59,7 @@ class CadBridge:
 
     def get_initial_state(self) -> dict[str, Any]:
         return {
-            "default_output_dir": str(Path("output").resolve()),
+            "default_output_dir": str(get_default_output_dir().resolve()),
             "profiles": self.list_profiles(),
         }
 
@@ -289,7 +290,8 @@ class CadBridge:
         return self.open_folder(str(resolved))
 
     def open_folder(self, path: str) -> dict[str, Any]:
-        target = Path(path.strip() or "output")
+        cleaned = path.strip()
+        target = Path(cleaned) if cleaned else get_default_output_dir()
         if target.is_file():
             target = target.parent
         target.mkdir(parents=True, exist_ok=True)

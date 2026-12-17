@@ -18,6 +18,7 @@ from core.models import (
     ConversionResult,
     ConversionStatus,
 )
+from core.paths import get_app_dir, get_resource_path
 from engines.acis import explode_regions_in_drawing, find_acis_3d_entities
 from engines.dxf import DxfEngine
 
@@ -58,6 +59,12 @@ DWG_TO_DXF_DIRECT_VERSIONS: tuple[CadVersion, ...] = (
 DXF_TO_DXF_ACADSHARP_VERSIONS: tuple[CadVersion, ...] = (
     CadVersion.R13,
     CadVersion.R14,
+)
+
+DEFAULT_EXE_CANDIDATES: tuple[Path, ...] = (
+    Path("dwgconv/dwgconv.exe"),
+    Path("build_staging/dwgconv/dwgconv.exe"),
+    Path("tools/dwgconv/bin/Release/net10.0/win-x64/publish/dwgconv.exe"),
 )
 
 DEFAULT_DLL_CANDIDATES: tuple[Path, ...] = (
@@ -324,20 +331,12 @@ class DwgEngine:
         target_format: CadFormat,
         target_version: CadVersion,
     ) -> ConversionResult:
-        dll_path = self._resolve_dll_path()
-        if dll_path is None:
-            return self._error(
-                request,
-                "No se encontró dwgconv.dll. Compila el adaptador con: dotnet build tools/dwgconv",
-            )
-
-        dotnet_bin = self._resolve_dotnet_bin()
-        if dotnet_bin is None:
-            return self._error(request, "No se encontró el ejecutable 'dotnet' en el PATH.")
+        cmd_prefix, resolve_error = self._resolve_adapter_command()
+        if cmd_prefix is None:
+            return self._error(request, resolve_error or "No se encontró el adaptador dwgconv.")
 
         cmd = [
-            dotnet_bin,
-            str(dll_path),
+            *cmd_prefix,
             "--input",
             str(input_path),
             "--output",
@@ -421,13 +420,54 @@ class DwgEngine:
                 kept.append(warning)
         return kept
 
+    def _resolve_adapter_command(self) -> tuple[list[str] | None, str | None]:
+        exe_path = self._resolve_exe_path()
+        if exe_path is not None:
+            return [str(exe_path)], None
+
+        if self._explicit_dll_path is not None and self._explicit_dll_path.suffix.lower() == ".exe":
+            return None, f"No se encontró el ejecutable dwgconv: {self._explicit_dll_path}"
+
+        dll_path = self._resolve_dll_path()
+        if dll_path is None:
+            return (
+                None,
+                (
+                    "No se encontró dwgconv.exe ni dwgconv.dll. "
+                    "Compila el adaptador con: dotnet build tools/dwgconv"
+                ),
+            )
+
+        dotnet_bin = self._resolve_dotnet_bin()
+        if dotnet_bin is None:
+            return None, "No se encontró el ejecutable 'dotnet' en el PATH."
+
+        return [dotnet_bin, str(dll_path)], None
+
+    def _resolve_exe_path(self) -> Path | None:
+        if self._explicit_dll_path is not None:
+            if (
+                self._explicit_dll_path.suffix.lower() == ".exe"
+                and self._explicit_dll_path.is_file()
+            ):
+                return self._explicit_dll_path
+            return None
+
+        for rel_path in DEFAULT_EXE_CANDIDATES:
+            candidate = get_resource_path(rel_path)
+            if candidate.is_file():
+                return candidate
+        return None
+
     def _resolve_dll_path(self) -> Path | None:
         if self._explicit_dll_path is not None:
+            if self._explicit_dll_path.suffix.lower() == ".exe":
+                return None
             return self._explicit_dll_path if self._explicit_dll_path.is_file() else None
 
-        project_root = Path(__file__).resolve().parent.parent
+        app_dir = get_app_dir()
         for rel_path in DEFAULT_DLL_CANDIDATES:
-            candidate = project_root / rel_path
+            candidate = app_dir / rel_path
             if candidate.is_file():
                 return candidate
         return None

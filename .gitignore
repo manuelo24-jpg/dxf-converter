@@ -17,6 +17,12 @@ samples/*
 output/
 *.log
 
+# Empaquetado e instalador (PyInstaller + Inno Setup)
+dist/
+dist_installer/
+build/
+build_staging/
+
 # Frontend (React / Vite)
 frontend/node_modules/
 frontend/dist/

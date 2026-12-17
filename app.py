@@ -2,18 +2,17 @@ import argparse
 import ctypes
 import logging
 import sys
-from pathlib import Path
 from typing import Any
 
 import webview
 from webview.dom import DOMEventHandler
 
+from core.paths import get_resource_path
 from ui.bridge import CadBridge
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-FRONTEND_DIST_INDEX = PROJECT_ROOT / "frontend" / "dist" / "index.html"
-APP_ICON_ICO = PROJECT_ROOT / "assets" / "hetmo-icon.ico"
-APP_ICON_PNG = PROJECT_ROOT / "assets" / "hetmo-icon.png"
+FRONTEND_DIST_INDEX = get_resource_path("frontend", "dist", "index.html")
+APP_ICON_ICO = get_resource_path("assets", "hetmo-icon.ico")
+APP_ICON_PNG = get_resource_path("assets", "hetmo-icon.png")
 DEV_SERVER_URL = "http://localhost:5173"
 
 
@@ -92,11 +91,13 @@ def main() -> int:
         url = DEV_SERVER_URL
     else:
         if not FRONTEND_DIST_INDEX.is_file():
-            print(
+            msg = (
                 f"ERROR: No se encontró {FRONTEND_DIST_INDEX}. "
-                "Compila el frontend primero con: cd frontend; npm run build",
-                file=sys.stderr,
+                "Compila el frontend primero con: cd frontend; npm run build"
             )
+            logging.getLogger(__name__).error(msg)
+            if sys.stderr is not None:
+                print(msg, file=sys.stderr)
             return 1
         url = FRONTEND_DIST_INDEX.as_uri()
 
@@ -111,7 +112,10 @@ def main() -> int:
         background_color="#F8FAFC",
     )
     if window is None:
-        print("ERROR: No se pudo crear la ventana de pywebview.", file=sys.stderr)
+        msg = "ERROR: No se pudo crear la ventana de pywebview."
+        logging.getLogger(__name__).error(msg)
+        if sys.stderr is not None:
+            print(msg, file=sys.stderr)
         return 1
 
     bridge.attach_window(window)
