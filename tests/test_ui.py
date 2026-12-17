@@ -7,7 +7,9 @@ from typing import Any
 
 from ezdxf.filemanagement import new as new_dxf
 
+from core.models import CadFormat, ConversionRequest, ConversionStatus
 from core.preview import render_cad_preview_svg
+from engines.emf import EmfEngine
 from ui.bridge import CadBridge
 
 
@@ -76,6 +78,36 @@ def test_render_cad_preview_svg_missing_file(tmp_path: Path) -> None:
     preview = render_cad_preview_svg(tmp_path / "no_existe.dxf")
     assert preview.error is not None
     assert preview.svg_text is None
+
+
+def test_render_cad_preview_svg_invalid_emf(tmp_path: Path) -> None:
+    bad_emf = tmp_path / "roto.emf"
+    bad_emf.write_bytes(b"not-an-emf")
+    preview = render_cad_preview_svg(bad_emf)
+    assert preview.source_format == "EMF"
+    assert preview.error is not None
+    assert preview.svg_text is None
+
+
+def test_render_cad_preview_svg_emf_roundtrip(tmp_path: Path) -> None:
+    source = tmp_path / "pieza.dxf"
+    emf_path = tmp_path / "pieza.emf"
+    _create_sample_dxf(source)
+
+    req = ConversionRequest(source_path=source, output_dir=tmp_path, target_format=CadFormat.EMF)
+    res = EmfEngine().convert(req, emf_path)
+    assert res.status == ConversionStatus.OK
+
+    preview = render_cad_preview_svg(emf_path)
+    assert preview.error is None
+    assert preview.source_format == "EMF"
+    assert preview.svg_text is not None
+    assert "<svg" in preview.svg_text
+    assert "viewBox=" in preview.svg_text
+    assert 'preserveAspectRatio="xMidYMid meet"' in preview.svg_text
+    assert preview.entity_count == 2
+    assert preview.width is not None and preview.width > 100
+    assert preview.height is not None and preview.height > 50
 
 
 def test_bridge_start_batch_emits_events_and_exports_reports(tmp_path: Path) -> None:

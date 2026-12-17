@@ -12,19 +12,35 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { PreviewPayload } from "../types";
+import type { PreviewPayload, PreviewVariant } from "../types";
 
 interface CadViewerProps {
   preview: PreviewPayload | null;
   loading: boolean;
   fileName: string | null;
+  viewKey: string | null;
+  showVariantToggle?: boolean;
+  variant?: PreviewVariant;
+  canSelectNew?: boolean;
+  onVariantChange?: (variant: PreviewVariant) => void;
 }
 
-export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
+export function CadViewer({
+  preview,
+  loading,
+  fileName,
+  viewKey,
+  showVariantToggle = false,
+  variant = "new",
+  canSelectNew = true,
+  onVariantChange,
+}: CadViewerProps) {
   const [darkBg, setDarkBg] = useState(false);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [emfGeomDims, setEmfGeomDims] = useState<{ width: number; height: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const offsetStartRef = useRef({ x: 0, y: 0 });
 
@@ -35,7 +51,60 @@ export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
 
   useEffect(() => {
     resetView();
-  }, [preview?.path, preview?.svg, resetView]);
+  }, [viewKey, resetView]);
+
+  useEffect(() => {
+    if (preview?.format !== "EMF" || !preview.svg) {
+      setEmfGeomDims(null);
+      return;
+    }
+    const svg = stageRef.current?.querySelector("svg");
+    if (!svg) {
+      setEmfGeomDims(null);
+      return;
+    }
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    const elements = svg.querySelectorAll<SVGGraphicsElement>(
+      "path, line, polyline, polygon, rect, circle, ellipse, text",
+    );
+    for (const el of elements) {
+      if (el.closest("defs")) continue;
+      const style = (el.getAttribute("style") ?? "").toLowerCase();
+      const d = el.getAttribute("d") ?? "";
+      const isWhiteBg =
+        el.tagName.toLowerCase() === "path" &&
+        (style.includes("fill:#ffffff") || style.includes("fill:white")) &&
+        style.includes("stroke:none") &&
+        /^\s*M\s*0[,\s]+0\b/i.test(d);
+      if (isWhiteBg) continue;
+
+      try {
+        const box = el.getBBox();
+        if (box.width === 0 && box.height === 0) continue;
+        minX = Math.min(minX, box.x);
+        minY = Math.min(minY, box.y);
+        maxX = Math.max(maxX, box.x + box.width);
+        maxY = Math.max(maxY, box.y + box.height);
+      } catch {
+        continue;
+      }
+    }
+
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+      setEmfGeomDims(null);
+      return;
+    }
+    const pxToMm = 25.4 / 96;
+    setEmfGeomDims({
+      width: (maxX - minX) * pxToMm,
+      height: (maxY - minY) * pxToMm,
+    });
+  }, [preview?.format, preview?.path, preview?.svg]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (!preview?.svg) return;
@@ -61,20 +130,74 @@ export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
 
   const stopDragging = () => setDragging(false);
 
-  const dimsLabel =
-    preview?.width != null && preview?.height != null
-      ? `${preview.width.toLocaleString("es-ES", { maximumFractionDigits: 2 })} × ${preview.height.toLocaleString("es-ES", { maximumFractionDigits: 2 })}`
-      : "—";
+  const isEmf = preview?.format === "EMF";
+  const formatDims = (w: number, h: number) =>
+    `${w.toLocaleString("es-ES", { maximumFractionDigits: 2 })} × ${h.toLocaleString("es-ES", { maximumFractionDigits: 2 })}`;
+
+  let dimsLabel = "—";
+  let dimsTitle = "Dimensiones 2D (ancho × alto)";
+  if (isEmf && emfGeomDims) {
+    dimsLabel = `${formatDims(emfGeomDims.width, emfGeomDims.height)} mm`;
+    dimsTitle =
+      preview?.width != null && preview?.height != null
+        ? `Geometría 2D sin margen (lienzo EMF: ${formatDims(preview.width, preview.height)} mm)`
+        : "Dimensiones 2D de la geometría (mm)";
+  } else if (preview?.width != null && preview?.height != null) {
+    dimsLabel = `${formatDims(preview.width, preview.height)}${isEmf ? " mm" : ""}`;
+    if (isEmf) dimsTitle = "Tamaño del lienzo EMF (incluye margen)";
+  }
 
   return (
     <section className="flex h-full flex-col bg-white">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <Eye className="h-4 w-4 shrink-0 text-hetmo" />
-          <h2 className="text-sm font-semibold text-slate-800">Visor 2D</h2>
+          <h2 className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-800">
+            Visor 2D
+          </h2>
+          {showVariantToggle && onVariantChange && (
+            <div
+              role="group"
+              aria-label="Versión del archivo a visualizar"
+              className="inline-flex shrink-0 items-center rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-medium"
+            >
+              <button
+                type="button"
+                aria-pressed={variant === "original"}
+                onClick={() => onVariantChange("original")}
+                title="Ver archivo original"
+                className={`rounded px-2 py-0.5 transition ${variant === "original"
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+                  }`}
+              >
+                Original
+              </button>
+              <button
+                type="button"
+                aria-pressed={variant === "new"}
+                disabled={!canSelectNew}
+                onClick={() => onVariantChange("new")}
+                title={
+                  canSelectNew
+                    ? "Ver archivo nuevo (convertido)"
+                    : "Vista previa 2D no disponible para el formato de salida"
+                }
+                className={`rounded px-2 py-0.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${variant === "new" && canSelectNew
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+                  }`}
+              >
+                Nuevo
+              </button>
+            </div>
+          )}
           {fileName && (
-            <span className="truncate rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+            <span
+              title={preview?.path ?? fileName}
+              className="min-w-0 truncate rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600"
+            >
               {fileName}
             </span>
           )}
@@ -131,9 +254,8 @@ export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
         onMouseMove={handleMouseMove}
         onMouseUp={stopDragging}
         onMouseLeave={stopDragging}
-        className={`relative flex-1 overflow-hidden select-none ${
-          darkBg ? "cad-grid-dark" : "cad-grid-light"
-        } ${preview?.svg ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default"}`}
+        className={`relative flex-1 overflow-hidden select-none ${darkBg ? "cad-grid-dark" : "cad-grid-light"
+          } ${preview?.svg ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default"}`}
       >
         {loading && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white/75 backdrop-blur-[1px]">
@@ -180,9 +302,9 @@ export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
         {preview?.svg && (
           <div className="flex h-full w-full items-center justify-center p-6">
             <div
-              className={`cad-svg-stage h-full w-full transition-transform duration-75 ease-out ${
-                darkBg ? "cad-svg-invert" : ""
-              }`}
+              ref={stageRef}
+              className={`cad-svg-stage h-full w-full transition-transform duration-75 ease-out ${darkBg ? "cad-svg-invert" : ""
+                }`}
               style={{
                 transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
                 transformOrigin: "center center",
@@ -212,21 +334,27 @@ export function CadViewer({ preview, loading, fileName }: CadViewerProps) {
               <span className="text-[11px] text-slate-500">{preview.dxf_version}</span>
             )}
           </span>
-          <span className="inline-flex items-center gap-1" title="Entidades en espacio modelo">
+          <span
+            className="inline-flex items-center gap-1"
+            title={isEmf ? "Elementos vectoriales en el EMF" : "Entidades en espacio modelo"}
+          >
             <Shapes className="h-3.5 w-3.5 text-slate-400" />
             <strong className="font-semibold text-slate-800">
               {preview ? preview.entity_count : "—"}
             </strong>{" "}
-            ent.
+            {isEmf ? "elem." : "ent."}
           </span>
-          <span className="inline-flex items-center gap-1" title="Capas">
+          <span
+            className="inline-flex items-center gap-1"
+            title={isEmf ? "EMF no conserva capas CAD" : "Capas"}
+          >
             <Layers className="h-3.5 w-3.5 text-slate-400" />
             <strong className="font-semibold text-slate-800">
-              {preview ? preview.layer_count : "—"}
+              {preview && !isEmf ? preview.layer_count : "—"}
             </strong>{" "}
             capas
           </span>
-          <span className="inline-flex items-center gap-1" title="Dimensiones 2D (ancho × alto)">
+          <span className="inline-flex items-center gap-1" title={dimsTitle}>
             <Ruler className="h-3.5 w-3.5 text-slate-400" />
             <span className="font-medium tabular-nums text-slate-800">{dimsLabel}</span>
           </span>

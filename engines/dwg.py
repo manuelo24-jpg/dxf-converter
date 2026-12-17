@@ -2,6 +2,7 @@ import json
 import logging
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from engines.acis import explode_regions_in_drawing, find_acis_3d_entities
 from engines.dxf import DxfEngine
 
 logger = logging.getLogger(__name__)
+_NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 DWG_TARGET_VERSIONS: tuple[CadVersion, ...] = (
     CadVersion.R14,
@@ -355,6 +357,7 @@ class DwgEngine:
                 errors="replace",
                 timeout=request.timeout_seconds,
                 check=False,
+                creationflags=_NO_WINDOW_FLAGS,
             )
         except subprocess.TimeoutExpired:
             return self._error(

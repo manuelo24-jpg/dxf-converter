@@ -1,6 +1,7 @@
 export type CadFormat = "dxf" | "dwg" | "emf";
 export type CollisionPolicy = "rename" | "overwrite" | "skip";
 export type ConversionStatus = "ok" | "warning" | "error";
+export type PreviewVariant = "original" | "new";
 
 export interface ProfileItem {
   name: string;

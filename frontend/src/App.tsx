@@ -15,8 +15,21 @@ import type {
   ConversionStatus,
   InputEntry,
   PreviewPayload,
+  PreviewVariant,
   ProfileItem,
 } from "./types";
+
+interface PreviewPair {
+  originalPath: string;
+  newPath: string;
+  canPreviewNew: boolean;
+}
+
+const PREVIEW_CACHE_LIMIT = 24;
+
+function isPreviewableCad(filePath: string): boolean {
+  return /\.(dxf|dwg|emf)$/i.test(filePath);
+}
 
 function getApi() {
   return window.pywebview?.api ?? null;
@@ -52,7 +65,11 @@ export function App() {
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewFileName, setPreviewFileName] = useState<string | null>(null);
+  const [previewPair, setPreviewPair] = useState<PreviewPair | null>(null);
+  const [previewVariant, setPreviewVariant] = useState<PreviewVariant>("new");
   const previewReqRef = useRef(0);
+  const previewCacheRef = useRef<Map<string, PreviewPayload>>(new Map());
+  const previewCacheEpochRef = useRef(0);
 
   const [toast, setToast] = useState<{ kind: "info" | "error"; text: string } | null>(null);
 
@@ -90,15 +107,37 @@ export function App() {
     });
   }, []);
 
+  const clearPreviewCache = useCallback(() => {
+    previewCacheEpochRef.current += 1;
+    previewCacheRef.current.clear();
+  }, []);
+
   const loadPreview = useCallback(async (filePath: string) => {
-    const api = getApi();
-    if (!api) return;
     const reqId = ++previewReqRef.current;
     const name = filePath.split(/[/\\]/).pop() ?? filePath;
     setPreviewFileName(name);
+
+    const cached = previewCacheRef.current.get(filePath);
+    if (cached) {
+      setPreview(cached);
+      setPreviewLoading(false);
+      return;
+    }
+
+    const api = getApi();
+    if (!api) return;
+    const epoch = previewCacheEpochRef.current;
     setPreviewLoading(true);
     try {
       const data = await api.get_preview(filePath);
+      if (!data.error && epoch === previewCacheEpochRef.current) {
+        const cache = previewCacheRef.current;
+        if (cache.size >= PREVIEW_CACHE_LIMIT) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey !== undefined) cache.delete(oldestKey);
+        }
+        cache.set(filePath, data);
+      }
       if (reqId === previewReqRef.current) setPreview(data);
     } catch (err) {
       if (reqId === previewReqRef.current) {
@@ -120,6 +159,16 @@ export function App() {
       if (reqId === previewReqRef.current) setPreviewLoading(false);
     }
   }, []);
+
+  const handlePreviewVariantChange = useCallback(
+    (variant: PreviewVariant) => {
+      if (!previewPair) return;
+      if (variant === "new" && !previewPair.canPreviewNew) return;
+      setPreviewVariant(variant);
+      void loadPreview(variant === "new" ? previewPair.newPath : previewPair.originalPath);
+    },
+    [loadPreview, previewPair],
+  );
 
   useEffect(() => {
     const onReady = () => setApiReady(true);
@@ -246,6 +295,8 @@ export function App() {
     setResults([]);
     setSummary(null);
     setSelectedResultIdx(null);
+    setPreviewPair(null);
+    clearPreviewCache();
     setStatusFilter("all");
     setProgress({ completed: 0, total: queueCount });
 
@@ -338,9 +389,15 @@ export function App() {
               setInputs([]);
               setPreview(null);
               setPreviewFileName(null);
+              setPreviewPair(null);
+              clearPreviewCache();
             }}
             onRemove={(path) => setInputs((prev) => prev.filter((item) => item.path !== path))}
-            onPreview={(path) => void loadPreview(path)}
+            onPreview={(path) => {
+              setPreviewPair(null);
+              setPreviewVariant("original");
+              void loadPreview(path);
+            }}
             onRecursiveChange={setRecursive}
             onPreserveTreeChange={setPreserveTree}
           />
@@ -404,11 +461,21 @@ export function App() {
             onSelectRow={(idx, item) => {
               setSelectedResultIdx(idx);
               if (item) {
-                const target =
-                  item.output_path && /\.(dxf|dwg)$/i.test(item.output_path)
-                    ? item.output_path
-                    : item.source_path;
-                void loadPreview(target);
+                if (item.output_path) {
+                  const canPreviewNew = isPreviewableCad(item.output_path);
+                  setPreviewPair({
+                    originalPath: item.source_path,
+                    newPath: item.output_path,
+                    canPreviewNew,
+                  });
+                  const initialVariant: PreviewVariant = canPreviewNew ? "new" : "original";
+                  setPreviewVariant(initialVariant);
+                  void loadPreview(canPreviewNew ? item.output_path : item.source_path);
+                } else {
+                  setPreviewPair(null);
+                  setPreviewVariant("original");
+                  void loadPreview(item.source_path);
+                }
               }
             }}
             onRevealFile={(path) => void handleRevealFile(path)}
@@ -430,7 +497,16 @@ export function App() {
         />
 
         <aside className="min-w-[320px] flex-1">
-          <CadViewer preview={preview} loading={previewLoading} fileName={previewFileName} />
+          <CadViewer
+            preview={preview}
+            loading={previewLoading}
+            fileName={previewFileName}
+            viewKey={previewPair ? previewPair.originalPath : (preview?.path ?? null)}
+            showVariantToggle={Boolean(previewPair)}
+            variant={previewVariant}
+            canSelectNew={previewPair?.canPreviewNew ?? false}
+            onVariantChange={handlePreviewVariantChange}
+          />
         </aside>
       </div>
 

@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from importlib.metadata import version as pkg_version
 from pathlib import Path
@@ -20,6 +21,8 @@ from core.models import (
 )
 from engines.acis import extract_region_edges_to_msp, find_acis_3d_entities
 from engines.dwg import DwgEngine
+
+_NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 DEFAULT_INKSCAPE_CANDIDATES: tuple[Path, ...] = (
     Path(r"C:\Program Files\Inkscape\bin\inkscape.com"),
@@ -228,8 +231,32 @@ class EmfEngine:
         svg_path.write_text(svg_text, encoding="utf-8")
         return warnings
 
-    @staticmethod
+    def export_emf_to_svg(
+        self,
+        emf_path: Path,
+        svg_path: Path,
+        *,
+        timeout_seconds: float = 30.0,
+    ) -> str | None:
+        if not self._is_valid_emf(emf_path):
+            return "El archivo EMF no es válido o está corrupto."
+
+        inkscape_bin = self._resolve_inkscape_path()
+        if inkscape_bin is None:
+            return "No se encontró Inkscape para previsualizar archivos EMF."
+
+        cmd = [
+            inkscape_bin,
+            str(emf_path),
+            "--export-type=svg",
+            "--export-plain-svg",
+            f"--export-filename={svg_path}",
+        ]
+        return self._run_inkscape(cmd, timeout_seconds)
+
+    @classmethod
     def _export_svg_to_emf(
+        cls,
         inkscape_bin: str,
         svg_path: Path,
         emf_path: Path,
@@ -241,6 +268,10 @@ class EmfEngine:
             "--export-type=emf",
             f"--export-filename={emf_path}",
         ]
+        return cls._run_inkscape(cmd, timeout_seconds)
+
+    @staticmethod
+    def _run_inkscape(cmd: list[str], timeout_seconds: float) -> str | None:
         try:
             proc = subprocess.run(
                 cmd,
@@ -250,6 +281,7 @@ class EmfEngine:
                 errors="replace",
                 timeout=timeout_seconds,
                 check=False,
+                creationflags=_NO_WINDOW_FLAGS,
             )
         except subprocess.TimeoutExpired:
             return f"Tiempo de espera agotado ({timeout_seconds}s) ejecutando Inkscape."
