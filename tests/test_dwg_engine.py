@@ -5,7 +5,6 @@ from ezdxf.filemanagement import new as new_dxf
 from core.converter import Converter
 from core.factory import build_registry
 from core.models import CadFormat, CadVersion, ConversionRequest, ConversionStatus
-from core.factory import build_registry
 from engines.dxf import inspect_dxf
 
 
