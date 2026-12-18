@@ -1,0 +1,90 @@
+===============================================================================
+dxf-converter — Comandos de conversión y pruebas (PowerShell, Windows)
+Ejecutar siempre desde la raíz del repositorio:
+  cd C:\Users\m.llano\Documents\dxf-converter
+===============================================================================
+
+-------------------------------------------------------------------------------
+1. CONVERSIÓN INDIVIDUAL (main.py)
+-------------------------------------------------------------------------------
+
+# DXF -> EMF
+uv run python main.py samples\1004.dxf --to emf --out output\emf
+
+# DWG -> EMF
+uv run python main.py output\dwg\1004.dwg --to emf --out output\emf_desde_dwg
+
+# DXF -> DXF R12 (AC1009)
+uv run python main.py samples\1004.dxf --to dxf --version R12 --out output\r12
+
+# DXF -> DXF R13 / R14 (vía ACadSharp)
+uv run python main.py samples\1004.dxf --to dxf --version R14 --out output\dxf_r14
+
+# DXF -> DXF moderno (2000, 2004, 2007, 2010, 2013, 2018)
+uv run python main.py samples\1004.dxf --to dxf --version 2018 --out output\dxf_2018
+
+# DXF -> DWG (versiones soportadas: R14, 2000, 2004, 2007, 2010, 2013, 2018)
+uv run python main.py samples\1004.dxf --to dwg --version 2018 --out output\dwg
+
+# DXF con entidades ACIS REGION -> DWG >= 2004 o DXF R12 (descomponiendo REGION a contornos 2D)
+uv run python main.py samples\100153.dxf --to dwg --version 2018 --explode-regions --out output\dwg
+uv run python main.py samples\100153.dxf --to dxf --version R12 --explode-regions --out output\r12
+
+# DWG -> DXF (R12, R13, R14, 2000, 2004, 2007, 2010, 2013, 2018)
+uv run python main.py output\dwg\1004.dwg --to dxf --version 2018 --out output\dxf_desde_dwg
+uv run python main.py output\dwg\1004.dwg --to dxf --version R12 --out output\r12_desde_dwg
+
+# DWG -> DWG (cambio de versión)
+uv run python main.py output\dwg\1004.dwg --to dwg --version 2004 --out output\dwg_2004
+
+# Política de colisiones si el destino ya existe (--collision rename | overwrite | skip)
+uv run python main.py samples\1004.dxf --to emf --out output\emf --collision overwrite
+
+
+-------------------------------------------------------------------------------
+2. CONVERSIÓN EN LOTE DE CARPETA (PowerShell)
+-------------------------------------------------------------------------------
+
+# Todos los DXF de samples\ -> EMF
+Get-ChildItem samples\*.dxf | ForEach-Object { uv run python main.py $_.FullName --to emf --out output\emf --collision overwrite }
+
+# Todos los DXF de samples\ -> DXF R12
+Get-ChildItem samples\*.dxf | ForEach-Object { uv run python main.py $_.FullName --to dxf --version R12 --out output\r12 --collision overwrite }
+
+# Todos los DXF de samples\ -> DWG 2018 (descomponiendo REGION si existen)
+Get-ChildItem samples\*.dxf | ForEach-Object { uv run python main.py $_.FullName --to dwg --version 2018 --explode-regions --out output\dwg --collision overwrite }
+
+# Todos los DXF de samples\ -> DXF R12 (descomponiendo REGION si existen)
+Get-ChildItem samples\*.dxf | ForEach-Object { uv run python main.py $_.FullName --to dxf --version R12 --explode-regions --out output\r12 --collision overwrite }
+
+# Todos los DXF de samples\ -> DWG 2004
+Get-ChildItem samples\*.dxf | ForEach-Object { uv run python main.py $_.FullName --to dwg --version 2004 --out output\dwg_2004 --collision overwrite }
+
+# Todos los DWG de samples\ -> EMF
+Get-ChildItem samples\*.dwg | ForEach-Object { uv run python main.py $_.FullName --to emf --out output\emf_desde_dwg --collision overwrite }
+
+# Todos los DWG de samples\ -> DXF 2018
+Get-ChildItem samples\*.dwg | ForEach-Object { uv run python main.py $_.FullName --to dxf --version 2018 --out output\dxf_desde_dwg --collision overwrite }
+
+# Todos los DWG de samples\ -> DXF R12
+Get-ChildItem samples\*.dwg | ForEach-Object { uv run python main.py $_.FullName --to dxf --version R12 --out output\r12_desde_dwg --collision overwrite }
+
+# Incluyendo subcarpetas (-Recurse)
+Get-ChildItem samples\ -Recurse -Filter *.dxf | ForEach-Object { uv run python main.py $_.FullName --to emf --out output\emf }
+
+
+-------------------------------------------------------------------------------
+3. COMPILACIÓN Y VERIFICACIÓN DEL PROYECTO
+-------------------------------------------------------------------------------
+
+# Compilar adaptador C# (.NET 10 + ACadSharp)
+dotnet build tools\dwgconv
+
+# Linting, tipado y tests automáticos
+uv run ruff check .
+uv run pyright
+uv run pytest
+
+# Ejecutar un archivo de tests concreto
+uv run pytest tests\test_emf_engine.py -v
+uv run pytest tests\test_dwg_engine.py -v

@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/actionbar.tsx","./src/components/cadviewer.tsx","./src/components/headerbar.tsx","./src/components/inputdropzone.tsx","./src/components/outputconfig.tsx","./src/components/resultstable.tsx"],"version":"5.8.3"}

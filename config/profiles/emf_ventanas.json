@@ -1,0 +1,16 @@
+{
+  "name": "emf_ventanas",
+  "description": "Exportación DXF/DWG a EMF en negro sobre fondo blanco para el programa de ventanas.",
+  "target_format": "emf",
+  "target_version": null,
+  "collision_policy": "rename",
+  "explode_regions": false,
+  "timeout_seconds": 60.0,
+  "emf_options": {
+    "margin_mm": 2.0,
+    "scale": 1.0,
+    "fit_page": false,
+    "background_policy": "white",
+    "color_policy": "black"
+  }
+}

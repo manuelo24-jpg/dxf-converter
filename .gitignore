@@ -1,0 +1,32 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# .NET / C#
+tools/dwgconv/bin/
+tools/dwgconv/obj/
+
+# Planos de prueba locales (evita subir archivos de la empresa por error)
+samples/*
+!samples/.gitkeep
+
+# Salidas temporales e informes
+output/
+*.log
+
+# Empaquetado e instalador (PyInstaller + Inno Setup)
+dist/
+dist_installer/
+build/
+build_staging/
+
+# Frontend (React / Vite)
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+#Directorios a ocultar
+.agents
