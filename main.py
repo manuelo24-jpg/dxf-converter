@@ -65,6 +65,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Descomponer entidades ACIS REGION a contornos 2D (para DWG >= 2004 y DXF R12).",
     )
     parser.add_argument(
+        "--ignore-reinforcement",
+        action="store_true",
+        default=None,
+        help="Ignorar entidades de refuerzo (capas de refuerzo/acero o líneas discontinuas).",
+    )
+    parser.add_argument(
         "--recursive",
         action="store_true",
         default=False,
@@ -138,6 +144,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.explode_regions is True
         else (profile.explode_regions if profile is not None else False)
     )
+    ignore_reinforcement = (
+        True
+        if args.ignore_reinforcement is True
+        else (profile.ignore_reinforcement if profile is not None else False)
+    )
     timeout_seconds = profile.timeout_seconds if profile is not None else 60.0
     emf_options = profile.emf_options if profile is not None else None
 
@@ -160,6 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             collision_policy=collision_policy,
             timeout_seconds=timeout_seconds,
             explode_regions=explode_regions,
+            ignore_reinforcement=ignore_reinforcement,
         )
         result = converter.convert(request)
         if result.status == ConversionStatus.ERROR:
@@ -170,6 +182,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Estado: {result.status.value} | Salida: {result.output_path} | "
             f"Tiempo: {result.duration_seconds:.2f}s"
         )
+        for info in result.infos:
+            print(f"INFO: {info}")
         for warning in result.warnings:
             print(f"AVISO: {warning}")
         return 0
@@ -183,6 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         collision_policy=collision_policy,
         timeout_seconds=timeout_seconds,
         explode_regions=explode_regions,
+        ignore_reinforcement=ignore_reinforcement,
         recursive=bool(args.recursive),
         preserve_tree=bool(args.preserve_tree),
         max_workers=max(1, int(args.workers)),

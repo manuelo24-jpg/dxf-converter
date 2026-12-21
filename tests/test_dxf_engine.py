@@ -64,10 +64,10 @@ def test_dxf_to_r12_converts_and_warns_on_spline(tmp_path: Path) -> None:
 
     result = converter.convert(request)
 
-    assert result.status == ConversionStatus.WARNING
+    assert result.status == ConversionStatus.OK
     assert result.output_path is not None
     assert result.output_path.suffix == ".dxf"
-    assert any("SPLINE" in warning for warning in result.warnings)
+    assert any("SPLINE" in info for info in result.infos)
     info = inspect_dxf(result.output_path)
     assert info.dxf_version == CadVersion.R12.value
 
@@ -153,9 +153,9 @@ def test_dxf_region_to_r12_with_explode_generates_2d_geometry(tmp_path: Path) ->
         )
     )
 
-    assert result.status == ConversionStatus.WARNING
+    assert result.status == ConversionStatus.OK
     assert result.output_path is not None
-    assert any("REGION" in warning for warning in result.warnings)
+    assert any("REGION" in info for info in result.infos)
     info = inspect_dxf(result.output_path)
     assert info.dxf_version == CadVersion.R12.value
     assert info.entity_count == 2

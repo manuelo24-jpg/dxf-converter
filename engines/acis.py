@@ -37,6 +37,7 @@ class RegionExtractionResult:
     regions_failed: int = 0
     edges_created: int = 0
     unsupported_curves: dict[str, int] = field(default_factory=dict)
+    infos: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -91,9 +92,9 @@ def extract_region_edges_to_msp(
     result.unsupported_curves = dict(sorted(unsupported_curves.items()))
 
     if result.regions_exploded > 0:
-        result.warnings.append(
+        result.infos.append(
             f"Se extrajeron {result.edges_created} arista(s) 2D de "
-            f"{result.regions_exploded} entidad(es) ACIS REGION; verificar visualmente."
+            f"{result.regions_exploded} entidad(es) ACIS REGION."
         )
     if result.unsupported_curves:
         summary = ", ".join(

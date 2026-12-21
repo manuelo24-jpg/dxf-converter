@@ -95,6 +95,7 @@ class Converter:
                         target_version=request.target_version,
                         bbox_rel_tolerance=self._bbox_rel_tolerance,
                         prior_warnings=result.warnings,
+                        ignore_reinforcement=request.ignore_reinforcement,
                     )
                     if validation.status == ConversionStatus.ERROR:
                         return ConversionResult(
@@ -103,6 +104,7 @@ class Converter:
                             engine_name=result.engine_name or engine.name,
                             engine_version=result.engine_version or engine.version,
                             duration_seconds=time.perf_counter() - start,
+                            infos=list(result.infos),
                             warnings=[*result.warnings, *validation.warnings],
                             error=validation.error,
                         )

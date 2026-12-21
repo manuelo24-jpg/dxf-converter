@@ -139,7 +139,16 @@ export function ResultsTable({
                   ? item.error
                   : item.warnings.length > 0
                     ? item.warnings[0]
-                    : "—";
+                    : item.infos.length > 0
+                      ? item.infos[0]
+                      : "—";
+                const noteColor = item.error
+                  ? "text-red-600"
+                  : item.warnings.length > 0
+                    ? "text-amber-700"
+                    : item.infos.length > 0
+                      ? "text-sky-700"
+                      : "text-slate-400";
                 return (
                   <tr
                     key={`${item.source_path}-${idx}`}
@@ -172,7 +181,9 @@ export function ResultsTable({
                     <td className="px-2 py-2 text-right tabular-nums text-slate-500">
                       {item.duration_seconds.toFixed(2)}s
                     </td>
-                    <td className="max-w-[220px] truncate px-2 py-2 text-slate-500">{note}</td>
+                    <td className={`max-w-[220px] truncate px-2 py-2 ${noteColor}`} title={note}>
+                      {note}
+                    </td>
                     <td className="px-2 py-2 text-center">
                       {item.output_path && (
                         <button
@@ -223,6 +234,13 @@ export function ResultsTable({
               {selected.error}
             </p>
           )}
+          {selected.infos.length > 0 && (
+            <ul className="mt-1.5 max-h-20 space-y-1 overflow-y-auto rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-800">
+              {selected.infos.map((info, i) => (
+                <li key={i}>• {info}</li>
+              ))}
+            </ul>
+          )}
           {selected.warnings.length > 0 && (
             <ul className="mt-1.5 max-h-20 space-y-1 overflow-y-auto rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
               {selected.warnings.map((w, i) => (
@@ -247,7 +265,7 @@ function StatusBadge({ status }: { status: ConversionStatus }) {
   if (status === "warning") {
     return (
       <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-600/20">
-        WARNING
+        AVISO
       </span>
     );
   }

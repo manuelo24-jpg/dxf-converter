@@ -50,6 +50,7 @@ export function App() {
   const [targetVersion, setTargetVersion] = useState("AC1032");
   const [collisionPolicy, setCollisionPolicy] = useState<CollisionPolicy>("rename");
   const [explodeRegions, setExplodeRegions] = useState(false);
+  const [ignoreReinforcement, setIgnoreReinforcement] = useState(true);
   const [workers, setWorkers] = useState(4);
   const [outputDir, setOutputDir] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -90,6 +91,7 @@ export function App() {
     if (profile.target_version) setTargetVersion(profile.target_version);
     setCollisionPolicy(profile.collision_policy);
     setExplodeRegions(profile.explode_regions);
+    setIgnoreReinforcement(profile.ignore_reinforcement);
   }, []);
 
   const mergeInputEntries = useCallback((incoming: InputEntry[]) => {
@@ -308,6 +310,7 @@ export function App() {
       target_version: targetFormat === "emf" ? null : targetVersion,
       collision_policy: collisionPolicy,
       explode_regions: explodeRegions,
+      ignore_reinforcement: ignoreReinforcement,
       recursive,
       preserve_tree: preserveTree,
       max_workers: workers,
@@ -409,6 +412,7 @@ export function App() {
             targetVersion={targetVersion}
             collisionPolicy={collisionPolicy}
             explodeRegions={explodeRegions}
+            ignoreReinforcement={ignoreReinforcement}
             workers={workers}
             outputDir={outputDir}
             showAdvanced={showAdvanced}
@@ -429,6 +433,10 @@ export function App() {
             }}
             onExplodeRegionsChange={(val) => {
               setExplodeRegions(val);
+              setSelectedProfile(null);
+            }}
+            onIgnoreReinforcementChange={(val) => {
+              setIgnoreReinforcement(val);
               setSelectedProfile(null);
             }}
             onWorkersChange={setWorkers}
@@ -512,11 +520,10 @@ export function App() {
 
       {toast && (
         <div
-          className={`fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${
-            toast.kind === "error"
+          className={`fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg ${toast.kind === "error"
               ? "border-red-200 bg-red-50 text-red-800"
               : "border-slate-200 bg-white text-slate-800"
-          }`}
+            }`}
         >
           {toast.kind === "error" ? (
             <AlertCircle className="h-4 w-4 text-red-600" />
