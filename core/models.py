@@ -77,6 +77,7 @@ class ConversionRequest:
     collision_policy: CollisionPolicy = CollisionPolicy.RENAME
     timeout_seconds: float = 60.0
     explode_regions: bool = False
+    ignore_reinforcement: bool = False
 
 
 @dataclass(slots=True)
@@ -87,5 +88,6 @@ class ConversionResult:
     engine_name: str = ""
     engine_version: str = ""
     duration_seconds: float = 0.0
+    infos: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None

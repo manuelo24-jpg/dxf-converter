@@ -31,6 +31,7 @@ class BatchRequest:
     collision_policy: CollisionPolicy = CollisionPolicy.RENAME
     timeout_seconds: float = 60.0
     explode_regions: bool = False
+    ignore_reinforcement: bool = False
     recursive: bool = False
     preserve_tree: bool = False
     max_workers: int = 4
@@ -200,6 +201,7 @@ class BatchConverter:
             collision_policy=batch.collision_policy,
             timeout_seconds=batch.timeout_seconds,
             explode_regions=batch.explode_regions,
+            ignore_reinforcement=batch.ignore_reinforcement,
         )
 
 
@@ -222,6 +224,7 @@ def export_report_json(summary: BatchSummary, path: Path) -> None:
                 "duration_seconds": round(r.duration_seconds, 4),
                 "engine_name": r.engine_name,
                 "engine_version": r.engine_version,
+                "infos": r.infos,
                 "warnings": r.warnings,
                 "error": r.error,
             }
@@ -240,6 +243,7 @@ def export_report_csv(summary: BatchSummary, path: Path) -> None:
         "duration_seconds",
         "engine_name",
         "engine_version",
+        "infos",
         "warnings",
         "error",
     ]
@@ -255,6 +259,7 @@ def export_report_csv(summary: BatchSummary, path: Path) -> None:
                     "duration_seconds": f"{r.duration_seconds:.4f}",
                     "engine_name": r.engine_name,
                     "engine_version": r.engine_version,
+                    "infos": " | ".join(r.infos),
                     "warnings": " | ".join(r.warnings),
                     "error": r.error or "",
                 }

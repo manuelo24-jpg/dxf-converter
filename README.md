@@ -15,6 +15,7 @@ Prioriza la **fidelidad geométrica** (capas, entidades, arcos, dimensiones y un
 - **Procesamiento por lotes en paralelo:** carpetas completas con subcarpetas opcionales, preservación de estructura, política de colisiones, cancelación limpia y concurrencia configurable (`1`–`8` *workers*, por defecto `4`).
 - **Validación geométrica automática:** reapertura post-conversión comparando conteo de entidades, capas no vacías, unidades (`$INSUNITS`) y caja delimitadora 2D (*bounding box*).
 - **Soporte explícito para `REGION` (ACIS):** extracción de contornos 2D (`LINE`, `ARC`, `CIRCLE`, `ELLIPSE`) conservando capa, color y tipo de línea en `EMF`, `DXF R12` y `DWG ≥ 2004` (activable mediante `--explode-regions` o perfil).
+- **Filtro opcional de refuerzo (`--ignore-reinforcement`):** omite capas de refuerzo/acero y entidades con líneas discontinuas antes de exportar, conservando intacto el perfil PVC.
 - **Perfiles configurables en JSON:** *presets* listos para usar (`dwg_2000`, `dwg_2018_explode`, `dxf_r12`, `emf_ventanas`).
 
 ---
@@ -95,6 +96,7 @@ uv run python main.py samples\pieza.dxf --to dwg --version 2000 --out output
 uv run python main.py samples\pieza.dxf --to dwg --version 2018 --explode-regions --out output
 uv run python main.py samples\pieza.dwg --to dxf --version R12 --explode-regions --out output
 uv run python main.py samples\pieza.dxf --to emf --out output
+uv run python main.py samples\pieza.dxf --to emf --ignore-reinforcement --out output
 
 # Lote completo usando un perfil e informes CSV/JSON
 uv run python main.py samples --profile emf_ventanas --workers 4 --out output\lote_emf `
@@ -129,7 +131,8 @@ dxf-converter/
 │   ├── base.py                   # Protocolo ConversionEngine
 │   ├── dxf.py                    # Motor DXF (ezdxf + r12export)
 │   ├── dwg.py                    # Motor DWG (subproceso dwgconv + ruta 2 pasos a R12)
-│   ├── emf.py                    # Motor EMF (ezdxf SVG + Inkscape CLI)
+│   ├── emf.py                    # Motor EMF (ezdxf SVG + Inkscape CLI / GDI32)
+│   ├── filters.py                # Filtro opcional de refuerzo (capas/líneas discontinuas)
 │   └── acis.py                   # Extracción de contornos 2D desde REGION ACIS (SAT/SAB)
 ├── tools/
 │   └── dwgconv/                  # Adaptador mínimo en C# (.NET 10 + ACadSharp) -> JSON por stdout

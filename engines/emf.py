@@ -22,6 +22,7 @@ from core.models import (
 from engines.acis import extract_region_edges_to_msp, find_acis_3d_entities
 from engines.dwg import DwgEngine
 from engines.emf_gdi import export_document_to_emf_gdi
+from engines.filters import strip_reinforcement
 
 _NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 _INKSCAPE_MISSING_ERROR = (
@@ -109,6 +110,7 @@ class EmfEngine:
                 temp_output_path=temp_output_path,
             )
 
+        combined_infos = [*step1.infos, *step2.infos]
         combined_warnings = [*step1.warnings, *step2.warnings]
         engine_name = f"{self._dwg_engine.name}+{self.name}"
         engine_version = f"{step1.engine_version}+{step2.engine_version}"
@@ -119,6 +121,7 @@ class EmfEngine:
                 status=ConversionStatus.ERROR,
                 engine_name=engine_name,
                 engine_version=engine_version,
+                infos=combined_infos,
                 warnings=combined_warnings,
                 error=step2.error,
             )
@@ -129,6 +132,7 @@ class EmfEngine:
             status=status,
             engine_name=f"{self._dwg_engine.name}+{step2.engine_name}",
             engine_version=engine_version,
+            infos=combined_infos,
             warnings=combined_warnings,
         )
 
@@ -144,11 +148,17 @@ class EmfEngine:
                 return self._error(request, _INKSCAPE_MISSING_ERROR)
             return self._convert_dxf_to_emf_native(request, dxf_path, temp_output_path)
 
+        infos: list[str] = []
         warnings: list[str] = []
         svg_path = temp_output_path.parent / f"{temp_output_path.stem}_render.svg"
 
         try:
-            svg_warnings = self._render_dxf_to_svg(dxf_path, svg_path)
+            svg_warnings, svg_infos = self._render_dxf_to_svg(
+                dxf_path,
+                svg_path,
+                ignore_reinforcement=request.ignore_reinforcement,
+            )
+            infos.extend(svg_infos)
             warnings.extend(svg_warnings)
         except (OSError, UnicodeError, DXFError, ValueError) as exc:
             return self._error(request, f"Error al renderizar DXF a SVG: {exc}")
@@ -179,6 +189,7 @@ class EmfEngine:
             status=status,
             engine_name=self.name,
             engine_version=self.version,
+            infos=infos,
             warnings=warnings,
         )
 
@@ -188,9 +199,14 @@ class EmfEngine:
         dxf_path: Path,
         temp_output_path: Path,
     ) -> ConversionResult:
+        infos: list[str] = []
         warnings: list[str] = []
         try:
             doc = readfile(dxf_path)
+            if request.ignore_reinforcement:
+                filter_result = strip_reinforcement(doc)
+                infos.extend(filter_result.infos)
+                warnings.extend(filter_result.warnings)
             msp = doc.modelspace()
             if len(msp) == 0:
                 warnings.append(
@@ -198,6 +214,7 @@ class EmfEngine:
                 )
             else:
                 region_result = extract_region_edges_to_msp(msp, remove_regions=False)
+                infos.extend(region_result.infos)
                 warnings.extend(region_result.warnings)
 
                 acis_3d = find_acis_3d_entities(msp)
@@ -234,13 +251,25 @@ class EmfEngine:
             status=status,
             engine_name="ezdxf+gdi32",
             engine_version=self.version,
+            infos=infos,
             warnings=warnings,
         )
 
-    def _render_dxf_to_svg(self, dxf_path: Path, svg_path: Path) -> list[str]:
+    def _render_dxf_to_svg(
+        self,
+        dxf_path: Path,
+        svg_path: Path,
+        *,
+        ignore_reinforcement: bool = False,
+    ) -> tuple[list[str], list[str]]:
         doc = readfile(dxf_path)
-        msp = doc.modelspace()
+        infos: list[str] = []
         warnings: list[str] = []
+        if ignore_reinforcement:
+            filter_result = strip_reinforcement(doc)
+            infos.extend(filter_result.infos)
+            warnings.extend(filter_result.warnings)
+        msp = doc.modelspace()
 
         if len(msp) == 0:
             warnings.append(
@@ -248,6 +277,7 @@ class EmfEngine:
             )
         else:
             region_result = extract_region_edges_to_msp(msp, remove_regions=False)
+            infos.extend(region_result.infos)
             warnings.extend(region_result.warnings)
 
             acis_3d = find_acis_3d_entities(msp)
@@ -291,7 +321,7 @@ class EmfEngine:
             )
 
         svg_path.write_text(svg_text, encoding="utf-8")
-        return warnings
+        return warnings, infos
 
     def has_inkscape(self) -> bool:
         """Indica si el ejecutable CLI de Inkscape está disponible en el sistema."""

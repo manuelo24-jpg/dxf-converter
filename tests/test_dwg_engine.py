@@ -80,10 +80,10 @@ def test_dwg_to_dxf_r12_two_step(tmp_path: Path) -> None:
             target_version=CadVersion.R12,
         )
     )
-    assert to_r12.status == ConversionStatus.WARNING
+    assert to_r12.status == ConversionStatus.OK
     assert to_r12.output_path is not None
     assert to_r12.output_path.suffix == ".dxf"
-    assert any("SPLINE" in warning for warning in to_r12.warnings)
+    assert any("SPLINE" in info for info in to_r12.infos)
     info = inspect_dxf(to_r12.output_path)
     assert info.dxf_version == CadVersion.R12.value
 
@@ -193,9 +193,9 @@ def test_region_to_dwg_2018_with_explode_preserves_edges_and_layer(tmp_path: Pat
         )
     )
 
-    assert to_dwg.status == ConversionStatus.WARNING
+    assert to_dwg.status == ConversionStatus.OK
     assert to_dwg.output_path is not None
-    assert any("REGION" in warning for warning in to_dwg.warnings)
+    assert any("REGION" in info for info in to_dwg.infos)
 
     back_to_dxf = converter.convert(
         ConversionRequest(
@@ -235,7 +235,7 @@ def test_missing_header_references_adjusted_with_warning(tmp_path: Path) -> None
         )
     )
 
-    assert result.status == ConversionStatus.WARNING
+    assert result.status == ConversionStatus.OK
     assert result.output_path is not None
-    assert any("ESTILO_INEXISTENTE" in w for w in result.warnings)
-    assert any("CAPA_INEXISTENTE" in w for w in result.warnings)
+    assert any("ESTILO_INEXISTENTE" in info for info in result.infos)
+    assert any("CAPA_INEXISTENTE" in info for info in result.infos)

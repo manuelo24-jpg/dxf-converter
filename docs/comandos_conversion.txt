@@ -11,6 +11,9 @@ Ejecutar siempre desde la raíz del repositorio:
 # DXF -> EMF
 uv run python main.py samples\1004.dxf --to emf --out output\emf
 
+# DXF -> EMF ignorando refuerzo interior
+uv run python main.py samples\1004.dxf --to emf --ignore-reinforcement --out output\emf_sin_refuerzo
+
 # DWG -> EMF
 uv run python main.py output\dwg\1004.dwg --to emf --out output\emf_desde_dwg
 

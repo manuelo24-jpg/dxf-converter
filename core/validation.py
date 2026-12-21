@@ -8,6 +8,7 @@ from ezdxf.filemanagement import readfile
 from ezdxf.lldxf.const import DXFError
 
 from core.models import CadVersion, ConversionStatus
+from engines.filters import strip_reinforcement
 
 
 @dataclass(slots=True)
@@ -31,6 +32,7 @@ def validate_dxf_output(
     target_version: CadVersion | None = None,
     bbox_rel_tolerance: float = 1e-3,
     prior_warnings: Sequence[str] = (),
+    ignore_reinforcement: bool = False,
 ) -> ValidationReport:
     try:
         out_doc = readfile(output_path)
@@ -61,6 +63,9 @@ def validate_dxf_output(
             output_entity_count=out_count,
             output_units=out_units,
         )
+
+    if ignore_reinforcement:
+        strip_reinforcement(src_doc)
 
     src_msp = src_doc.modelspace()
     src_count = len(src_msp)

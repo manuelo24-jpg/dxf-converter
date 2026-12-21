@@ -16,6 +16,7 @@ from core.models import (
     ConversionStatus,
 )
 from engines.acis import explode_regions_in_drawing
+from engines.filters import strip_reinforcement
 
 DXF_SUPPORTED_TARGET_VERSIONS: tuple[CadVersion, ...] = (
     CadVersion.R12,
@@ -111,23 +112,32 @@ class DxfEngine:
         except (OSError, UnicodeError, DXFError) as exc:
             return self._error(request, f"No se pudo leer el DXF de entrada: {exc}")
 
+        infos: list[str] = []
         warnings: list[str] = []
         source_version = doc.dxfversion
         source_entity_count = len(doc.modelspace())
 
         try:
+            if request.ignore_reinforcement:
+                filter_result = strip_reinforcement(doc)
+                infos.extend(filter_result.infos)
+                warnings.extend(filter_result.warnings)
+                source_entity_count = len(doc.modelspace())
+
             if target_version == CadVersion.R12:
                 if request.explode_regions:
                     region_result = explode_regions_in_drawing(doc)
+                    infos.extend(region_result.infos)
                     warnings.extend(region_result.warnings)
-                warnings.extend(self._check_r12_simplifications(doc))
+                r12_warnings, r12_infos = self._check_r12_simplifications(doc)
+                infos.extend(r12_infos)
+                warnings.extend(r12_warnings)
                 r12export.saveas(doc, temp_output_path)
             else:
                 if source_version > target_version.value:
-                    warnings.append(
+                    infos.append(
                         f"Descenso de versión DXF ({source_version} -> "
-                        f"{target_version.value}) con ezdxf; verificar en el "
-                        "programa receptor."
+                        f"{target_version.value}) con ezdxf."
                     )
                 if doc.dxfversion != target_version.value:
                     doc.dxfversion = target_version.value
@@ -150,12 +160,14 @@ class DxfEngine:
             status=status,
             engine_name=self.name,
             engine_version=self.version,
+            infos=infos,
             warnings=warnings,
         )
 
     @staticmethod
-    def _check_r12_simplifications(doc: Drawing) -> list[str]:
+    def _check_r12_simplifications(doc: Drawing) -> tuple[list[str], list[str]]:
         warnings: list[str] = []
+        infos: list[str] = []
         msp_types = [entity.dxftype() for entity in doc.modelspace()]
 
         simplified_counts = Counter(t for t in msp_types if t in R12_SIMPLIFIED_ENTITIES)
@@ -163,7 +175,7 @@ class DxfEngine:
             summary = ", ".join(
                 f"{etype} ({count})" for etype, count in sorted(simplified_counts.items())
             )
-            warnings.append(
+            infos.append(
                 "Exportación R12 simplifica o explota entidades no nativas de R12: "
                 f"{summary}."
             )
@@ -178,7 +190,7 @@ class DxfEngine:
                 f"{summary}."
             )
 
-        return warnings
+        return warnings, infos
 
     @staticmethod
     def _verify_output(

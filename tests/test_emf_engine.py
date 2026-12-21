@@ -184,9 +184,9 @@ def test_planar_region_dxf_to_emf_extracts_edges(tmp_path: Path) -> None:
         )
     )
 
-    assert result.status == ConversionStatus.WARNING
+    assert result.status == ConversionStatus.OK
     assert result.output_path is not None
-    assert any("2 arista(s) 2D" in warning for warning in result.warnings)
+    assert any("2 arista(s) 2D" in info for info in result.infos)
     assert result.output_path.stat().st_size > 436
 
 
