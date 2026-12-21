@@ -2,7 +2,10 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ACadSharp;
+using ACadSharp.Entities;
 using ACadSharp.IO;
+using ACadSharp.Objects;
+using ACadSharp.Tables;
 
 var options = new JsonSerializerOptions
 {
@@ -98,6 +101,7 @@ try
             }
         }
         EnsureValidHeaderReferencesForDwg(doc, warnings);
+        RemoveOrphanSeqendEntities(doc);
         using var writer = new DwgWriter(parsed.OutputPath, doc);
         writer.OnNotification += OnNotification;
         writer.Write();
@@ -173,6 +177,21 @@ static string? CheckUnsupportedAcisForDwg(CadDocument doc, ACadVersion targetVer
 
 static void EnsureValidHeaderReferencesForDwg(CadDocument doc, List<string> warnings)
 {
+    if (!doc.TextStyles.Contains(TextStyle.DefaultName))
+    {
+        doc.TextStyles.Add(TextStyle.Default);
+    }
+
+    if (!doc.DimensionStyles.Contains(DimensionStyle.DefaultName))
+    {
+        doc.DimensionStyles.Add(DimensionStyle.Default);
+    }
+
+    if (!doc.MLineStyles.ContainsKey(MLineStyle.DefaultName))
+    {
+        doc.MLineStyles.Add(MLineStyle.Default);
+    }
+
     var currentDimStyle = doc.Header.CurrentDimensionStyleName;
     if (!string.IsNullOrEmpty(currentDimStyle) && !doc.DimensionStyles.Contains(currentDimStyle))
     {
@@ -222,6 +241,18 @@ static void EnsureValidHeaderReferencesForDwg(CadDocument doc, List<string> warn
             warnings.Add(
                 $"[Warning] Capa de cabecera '{currentLayer}' no existe en LAYER; ajustada a '{fallback.Name}' para compatibilidad DWG."
             );
+        }
+    }
+}
+
+static void RemoveOrphanSeqendEntities(CadDocument doc)
+{
+    foreach (var block in doc.BlockRecords)
+    {
+        var orphans = block.Entities.OfType<Seqend>().ToList();
+        foreach (var seqend in orphans)
+        {
+            block.Entities.Remove(seqend);
         }
     }
 }

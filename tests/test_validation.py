@@ -82,3 +82,54 @@ def test_validation_errors_on_unreadable_output(tmp_path: Path) -> None:
 
     assert report.status == ConversionStatus.ERROR
     assert report.error is not None
+
+
+def test_validation_with_explode_regions_avoids_false_bbox_deviation(tmp_path: Path) -> None:
+    src = tmp_path / "mixed_region.dxf"
+    out = tmp_path / "exploded.dxf"
+
+    src_doc = new_dxf(dxfversion="R2000")
+    src_msp = src_doc.modelspace()
+    src_msp.add_line((2, 2), (7, 4))
+    region = src_msp.add_region()
+    region.sat = [
+        "400 18 1 0",
+        "10 test_suite 10 test_acis 0",
+        "1 1e-006 1e-010",
+        "body $-1 $1 $-1 $-1 #",
+        "lump $-1 $-1 $2 $0 #",
+        "shell $-1 $-1 $-1 $3 $-1 $1 #",
+        "face $-1 $-1 $4 $2 $-1 $5 forward double out #",
+        "loop $-1 $-1 $6 $3 #",
+        "plane-surface $-1 0 0 0 0 0 1 1 0 0 forward_v I I I I #",
+        "coedge $-1 $6 $6 $-1 $7 forward $4 $-1 #",
+        "edge $-1 $8 $9 $6 $12 forward #",
+        "vertex $-1 $7 $14 #",
+        "vertex $-1 $7 $15 #",
+        "edge $-1 $9 $11 $6 $13 forward #",
+        "vertex $-1 $10 $16 #",
+        "straight-curve $-1 0 0 0 1 0 0 I I #",
+        "straight-curve $-1 20 0 0 0 1 0 I I #",
+        "point $-1 0 0 0 #",
+        "point $-1 20 0 0 #",
+        "point $-1 20 10 0 #",
+        "End-of-ACIS-data",
+    ]
+    src_doc.saveas(src)
+
+    out_doc = new_dxf(dxfversion="R2018")
+    out_msp = out_doc.modelspace()
+    out_msp.add_line((2, 2), (7, 4))
+    out_msp.add_line((0, 0), (20, 0))
+    out_msp.add_line((20, 0), (20, 10))
+    out_doc.saveas(out)
+
+    report = validate_dxf_output(
+        src,
+        out,
+        target_version=CadVersion.R13,
+        explode_regions=True,
+    )
+
+    assert report.status == ConversionStatus.OK
+    assert report.warnings == []

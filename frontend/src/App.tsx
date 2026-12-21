@@ -46,8 +46,8 @@ export function App() {
   const [preserveTree, setPreserveTree] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const [targetFormat, setTargetFormat] = useState<CadFormat>("emf");
-  const [targetVersion, setTargetVersion] = useState("AC1032");
+  const [targetFormat, setTargetFormat] = useState<CadFormat>("dxf");
+  const [targetVersion, setTargetVersion] = useState("AC1012");
   const [collisionPolicy, setCollisionPolicy] = useState<CollisionPolicy>("rename");
   const [explodeRegions, setExplodeRegions] = useState(false);
   const [ignoreReinforcement, setIgnoreReinforcement] = useState(true);
@@ -188,7 +188,7 @@ export function App() {
       setProfiles(state.profiles);
       if (state.profiles.length > 0) {
         const preferred =
-          state.profiles.find((p) => p.name === "emf_ventanas") ?? state.profiles[0];
+          state.profiles.find((p) => p.name === "dxf_r13") ?? state.profiles[0];
         applyProfile(preferred);
       }
     });

@@ -9,7 +9,7 @@ from core.profiles import list_profiles, load_profile
 
 def test_bundled_profiles_load_validly() -> None:
     names = list_profiles()
-    assert set(names) >= {"emf_ventanas", "dwg_2000", "dwg_2018_explode", "dxf_r12"}
+    assert set(names) >= {"emf_ventanas", "dwg_2000", "dwg_2018_explode", "dxf_r13"}
 
     emf = load_profile("emf_ventanas")
     assert emf.target_format == CadFormat.EMF
@@ -31,11 +31,11 @@ def test_bundled_profiles_load_validly() -> None:
     assert dwg2018.explode_regions is True
     assert dwg2018.ignore_reinforcement is True
 
-    r12 = load_profile("dxf_r12")
-    assert r12.target_format == CadFormat.DXF
-    assert r12.target_version == CadVersion.R12
-    assert r12.explode_regions is True
-    assert r12.ignore_reinforcement is True
+    r13 = load_profile("dxf_r13")
+    assert r13.target_format == CadFormat.DXF
+    assert r13.target_version == CadVersion.R13
+    assert r13.explode_regions is True
+    assert r13.ignore_reinforcement is True
 
 
 def test_load_custom_profile_by_path(tmp_path: Path) -> None:

@@ -1,0 +1,10 @@
+{
+  "name": "dxf_r13",
+  "description": "Conversión a DXF R13 (AC1012) descomponiendo entidades ACIS REGION a contornos 2D.",
+  "target_format": "dxf",
+  "target_version": "R13",
+  "collision_policy": "rename",
+  "explode_regions": true,
+  "ignore_reinforcement": true,
+  "timeout_seconds": 60.0
+}

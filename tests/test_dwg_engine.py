@@ -239,3 +239,63 @@ def test_missing_header_references_adjusted_with_warning(tmp_path: Path) -> None
     assert result.output_path is not None
     assert any("ESTILO_INEXISTENTE" in info for info in result.infos)
     assert any("CAPA_INEXISTENTE" in info for info in result.infos)
+
+
+def test_region_to_dxf_r13_with_explode_preserves_edges_and_layer(tmp_path: Path) -> None:
+    source = tmp_path / "region.dxf"
+    _create_planar_region_dxf(source, layer="PERFIL")
+
+    converter = Converter(build_registry())
+    result = converter.convert(
+        ConversionRequest(
+            source_path=source,
+            output_dir=tmp_path / "r13_out",
+            target_format=CadFormat.DXF,
+            target_version=CadVersion.R13,
+            explode_regions=True,
+        )
+    )
+
+    assert result.status == ConversionStatus.OK
+    assert result.output_path is not None
+    assert any("REGION" in info for info in result.infos)
+
+    from ezdxf.filemanagement import readfile
+
+    reloaded = readfile(result.output_path)
+    entities = list(reloaded.modelspace())
+    assert len(entities) == 2
+    assert all(entity.dxftype() == "LINE" for entity in entities)
+    assert all(entity.dxf.layer == "PERFIL" for entity in entities)
+
+
+def test_appid_not_valid_for_version_classified_as_info() -> None:
+    from engines.dwg import DwgEngine
+
+    raw = [
+        (
+            "[Warning] ACadSharp.Tables.AppId with name "
+            "ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL is not valid for version AC1012."
+        ),
+        "[Warning] Entry without a name found in STYLE at line 2492",
+        "[Warning] XRecord with handle 3246 reference with handle 3823 not found.",
+        "[NotImplemented] NonGraphicalObject not supported read as a UnknownNonGraphicalObject",
+        "[Warning] Entity in SortEntitiesTable 519 not found 4726",
+        "[Warning] Reactor with handle 94851 not found",
+        "[Warning] [ACAD_PROXY_OBJECT] Unidentified subclass AcDbAssocPersSubentManager",
+        "[NotImplemented] Object not implemented : ACadSharp.Objects.ProxyObject",
+        "[NotImplemented] Object not implemented : ACadSharp.Objects.DimensionAssociation",
+        "[Warning] Block record [*Model_Space] not found at line 2162",
+        "[Warning] Block record [*Paper_Space] not found at line 2196",
+        "[Warning] ACadSharp.Entities.Hatch does not implement IDxfClassDefined",
+        (
+            "[Warning] ACadSharp.Tables.BlockRecord with name "
+            "Alu-Wetterschenkel Mitteldichtungssystem is not valid for version AC1012."
+        ),
+    ]
+    warnings, infos = DwgEngine._classify_adapter_warnings(raw)  # pyright: ignore[reportPrivateUsage]
+    assert len(warnings) == 1
+    assert "BlockRecord" in warnings[0]
+    assert len(infos) == 1
+    assert "ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL" in infos[0]
+    assert "para la versión AC1012" in infos[0]

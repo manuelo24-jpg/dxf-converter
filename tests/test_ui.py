@@ -56,7 +56,7 @@ def test_bridge_list_profiles_and_initial_state() -> None:
     state = bridge.get_initial_state()
     assert "default_output_dir" in state
     names = {p["name"] for p in state["profiles"]}
-    assert names >= {"emf_ventanas", "dwg_2000", "dwg_2018_explode", "dxf_r12"}
+    assert names >= {"emf_ventanas", "dwg_2000", "dwg_2018_explode", "dxf_r13"}
 
 
 def test_bridge_get_preview_returns_svg_and_metadata(tmp_path: Path) -> None:

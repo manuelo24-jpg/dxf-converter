@@ -83,6 +83,13 @@ _NON_GRAPHICAL_NOISE_TOKENS: tuple[str, ...] = (
     "CELLSTYLEMAP",
     "ACDBASSOCPERSSUBENTMANAGER",
     "ACadSharp.Objects.VisualStyle",
+    "ACadSharp.Objects.ProxyObject",
+    "ACadSharp.Objects.DimensionAssociation",
+    "NonGraphicalObject",
+    "Entry without a name found in STYLE",
+    "Block record [*Model_Space] not found",
+    "Block record [*Paper_Space] not found",
+    "does not implement IDxfClassDefined",
 )
 
 
@@ -128,10 +135,15 @@ class DwgEngine:
             return self._convert_dwg_to_r12(request, temp_output_path)
 
         # Ruta con preprocesado en DXF (filtro de refuerzo y/o descomposición de REGION)
-        needs_explode = (
-            request.target_format == CadFormat.DWG
-            and target_version in DWG_ACIS_RESTRICTED_VERSIONS
-            and request.explode_regions
+        needs_explode = request.explode_regions and (
+            (
+                request.target_format == CadFormat.DWG
+                and target_version in DWG_ACIS_RESTRICTED_VERSIONS
+            )
+            or (
+                request.target_format == CadFormat.DXF
+                and target_version in DXF_TO_DXF_ACADSHARP_VERSIONS
+            )
         )
         if needs_explode or request.ignore_reinforcement:
             return self._convert_with_dxf_preprocessing(
@@ -251,7 +263,8 @@ class DwgEngine:
                 return self._error(
                     request,
                     f"El plano contiene entidades ACIS 3D no descomponibles a 2D ({summary}) "
-                    f"incompatibles con DWG >= 2004 ({target_version.value}). Usa --version 2000.",
+                    f"incompatibles con {request.target_format.value.upper()} "
+                    f"{target_version.value}. Usa --version 2000.",
                 )
 
             region_result = explode_regions_in_drawing(doc)
@@ -259,8 +272,8 @@ class DwgEngine:
                 return self._error(
                     request,
                     f"No se pudieron descomponer {region_result.regions_failed} entidad(es) "
-                    f"REGION a contornos 2D para DWG >= 2004 ({target_version.value}). "
-                    "Usa --version 2000 (AC1015).",
+                    f"REGION a contornos 2D para {request.target_format.value.upper()} "
+                    f"{target_version.value}. Usa --version 2000 (AC1015).",
                 )
             if region_result.regions_total > 0:
                 preprocessing_infos.extend(region_result.infos)
@@ -472,13 +485,23 @@ class DwgEngine:
         kept_warnings: list[str] = []
         infos: list[str] = []
         for warning in warnings:
+            warning_upper = warning.upper()
             if (
-                any(token in warning for token in _NON_GRAPHICAL_NOISE_TOKENS)
+                any(token.upper() in warning_upper for token in _NON_GRAPHICAL_NOISE_TOKENS)
                 or ("Entry not found " in warning and " for dictionary " in warning)
+                or ("XRecord with handle " in warning and " not found" in warning)
+                or ("Entity in SortEntitiesTable " in warning and " not found" in warning)
+                or ("Reactor with handle " in warning and " not found" in warning)
             ):
                 logger.debug("ACadSharp aviso no gráfico filtrado: %s", warning)
             elif "para compatibilidad DWG." in warning:
                 cleaned = warning.removeprefix("[Warning] ").strip()
+                infos.append(cleaned)
+            elif (
+                "ACadSharp.Tables.AppId with name " in warning
+                and " is not valid for version " in warning
+            ):
+                cleaned = cls._localize_adapter_message(warning).removeprefix("[Aviso] ").strip()
                 infos.append(cleaned)
             else:
                 kept_warnings.append(cls._localize_adapter_message(warning))

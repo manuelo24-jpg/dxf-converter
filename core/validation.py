@@ -8,6 +8,7 @@ from ezdxf.filemanagement import readfile
 from ezdxf.lldxf.const import DXFError
 
 from core.models import CadVersion, ConversionStatus
+from engines.acis import explode_regions_in_drawing
 from engines.filters import strip_reinforcement
 
 
@@ -33,6 +34,7 @@ def validate_dxf_output(
     bbox_rel_tolerance: float = 1e-3,
     prior_warnings: Sequence[str] = (),
     ignore_reinforcement: bool = False,
+    explode_regions: bool = False,
 ) -> ValidationReport:
     try:
         out_doc = readfile(output_path)
@@ -66,6 +68,9 @@ def validate_dxf_output(
 
     if ignore_reinforcement:
         strip_reinforcement(src_doc)
+
+    if explode_regions:
+        explode_regions_in_drawing(src_doc)
 
     src_msp = src_doc.modelspace()
     src_count = len(src_msp)

@@ -17,7 +17,7 @@ const PROFILE_LABELS: Record<string, { title: string; badge: string }> = {
   emf_ventanas: { title: "EMF Ventanas", badge: "EMF" },
   dwg_2000: { title: "DWG 2000", badge: "AC1015" },
   dwg_2018_explode: { title: "DWG 2018 (2D)", badge: "AC1032" },
-  dxf_r12: { title: "DXF R12", badge: "AC1009" },
+  dxf_r13: { title: "DXF R13", badge: "AC1012" },
 };
 
 interface OutputConfigProps {
@@ -199,7 +199,7 @@ export function OutputConfig({
               className="h-3.5 w-3.5 rounded border-slate-300 accent-hetmo"
             />
             Descomponer entidades ACIS <code className="text-[11px]">REGION</code> a contornos 2D
-            (necesario para DWG ≥ 2004 y DXF R12)
+            (necesario para DWG ≥ 2004 y DXF R12/R13/R14)
           </label>
 
           <label className="col-span-full inline-flex cursor-pointer items-center gap-2 pt-0.5 text-xs text-slate-700 select-none">

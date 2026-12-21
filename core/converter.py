@@ -96,6 +96,7 @@ class Converter:
                         bbox_rel_tolerance=self._bbox_rel_tolerance,
                         prior_warnings=result.warnings,
                         ignore_reinforcement=request.ignore_reinforcement,
+                        explode_regions=request.explode_regions,
                     )
                     if validation.status == ConversionStatus.ERROR:
                         return ConversionResult(
