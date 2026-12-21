@@ -5,6 +5,7 @@
   "target_version": null,
   "collision_policy": "rename",
   "explode_regions": false,
+  "ignore_reinforcement": true,
   "timeout_seconds": 60.0,
   "emf_options": {
     "margin_mm": 2.0,

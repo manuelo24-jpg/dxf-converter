@@ -33,6 +33,7 @@ class ConversionProfile:
     target_version: CadVersion | None = None
     collision_policy: CollisionPolicy = CollisionPolicy.RENAME
     explode_regions: bool = False
+    ignore_reinforcement: bool = False
     timeout_seconds: float = 60.0
     emf_options: EmfOptions | None = None
 
@@ -107,6 +108,10 @@ def _parse_profile_dict(raw: dict[str, Any], fallback_name: str) -> ConversionPr
     if not isinstance(explode_regions, bool):
         raise TypeError("'explode_regions' debe ser booleano.")
 
+    ignore_reinforcement = raw.get("ignore_reinforcement", False)
+    if not isinstance(ignore_reinforcement, bool):
+        raise TypeError("'ignore_reinforcement' debe ser booleano.")
+
     timeout_raw = raw.get("timeout_seconds", 60.0)
     if not isinstance(timeout_raw, (int, float)) or isinstance(timeout_raw, bool) or timeout_raw <= 0:
         raise ValueError("'timeout_seconds' debe ser un número mayor que 0.")
@@ -120,6 +125,7 @@ def _parse_profile_dict(raw: dict[str, Any], fallback_name: str) -> ConversionPr
         target_version=target_version,
         collision_policy=collision_policy,
         explode_regions=explode_regions,
+        ignore_reinforcement=ignore_reinforcement,
         timeout_seconds=float(timeout_raw),
         emf_options=emf_options,
     )

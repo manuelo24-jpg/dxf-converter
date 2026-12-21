@@ -21,6 +21,7 @@ from core.models import (
 from core.paths import get_app_dir, get_resource_path
 from engines.acis import explode_regions_in_drawing, find_acis_3d_entities
 from engines.dxf import DxfEngine
+from engines.filters import strip_reinforcement
 
 logger = logging.getLogger(__name__)
 _NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -126,16 +127,19 @@ class DwgEngine:
         if request.target_format == CadFormat.DXF and target_version == CadVersion.R12:
             return self._convert_dwg_to_r12(request, temp_output_path)
 
-        # Ruta explícita con descomposición de REGION para DWG >= 2004
-        if (
+        # Ruta con preprocesado en DXF (filtro de refuerzo y/o descomposición de REGION)
+        needs_explode = (
             request.target_format == CadFormat.DWG
             and target_version in DWG_ACIS_RESTRICTED_VERSIONS
             and request.explode_regions
-        ):
-            return self._convert_to_dwg_exploding_regions(
+        )
+        if needs_explode or request.ignore_reinforcement:
+            return self._convert_with_dxf_preprocessing(
                 request=request,
                 temp_output_path=temp_output_path,
                 target_version=target_version,
+                explode_regions=needs_explode,
+                ignore_reinforcement=request.ignore_reinforcement,
             )
 
         return self._run_direct(
@@ -167,11 +171,14 @@ class DwgEngine:
             if intermediate_dxf.exists():
                 intermediate_dxf.unlink()
 
-    def _convert_to_dwg_exploding_regions(
+    def _convert_with_dxf_preprocessing(
         self,
         request: ConversionRequest,
         temp_output_path: Path,
         target_version: CadVersion,
+        *,
+        explode_regions: bool,
+        ignore_reinforcement: bool,
     ) -> ConversionResult:
         try:
             source_format = CadFormat.from_path(request.source_path)
@@ -184,83 +191,126 @@ class DwgEngine:
             ) as (intermediate_dxf, step1):
                 if step1.status == ConversionStatus.ERROR:
                     return step1
-                return self._explode_dxf_and_write_dwg(
+                return self._preprocess_dxf_and_run_direct(
                     request=request,
                     dxf_to_inspect=intermediate_dxf,
                     temp_output_path=temp_output_path,
                     target_version=target_version,
+                    prior_infos=step1.infos,
                     prior_warnings=step1.warnings,
+                    explode_regions=explode_regions,
+                    ignore_reinforcement=ignore_reinforcement,
                 )
 
-        return self._explode_dxf_and_write_dwg(
+        return self._preprocess_dxf_and_run_direct(
             request=request,
             dxf_to_inspect=request.source_path,
             temp_output_path=temp_output_path,
             target_version=target_version,
+            prior_infos=[],
             prior_warnings=[],
+            explode_regions=explode_regions,
+            ignore_reinforcement=ignore_reinforcement,
         )
 
-    def _explode_dxf_and_write_dwg(
+    def _preprocess_dxf_and_run_direct(
         self,
         *,
         request: ConversionRequest,
         dxf_to_inspect: Path,
         temp_output_path: Path,
         target_version: CadVersion,
+        prior_infos: list[str],
         prior_warnings: list[str],
+        explode_regions: bool,
+        ignore_reinforcement: bool,
     ) -> ConversionResult:
         try:
             doc = readfile(dxf_to_inspect)
         except (OSError, UnicodeError, DXFError) as exc:
             return self._error(
                 request,
-                f"No se pudo leer el DXF para descomponer REGION: {exc}",
+                f"No se pudo leer el DXF para preprocesado: {exc}",
             )
 
-        acis_3d = find_acis_3d_entities(doc.modelspace())
-        if acis_3d:
-            summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
-            return self._error(
-                request,
-                f"El plano contiene entidades ACIS 3D no descomponibles a 2D ({summary}) "
-                f"incompatibles con DWG >= 2004 ({target_version.value}). Usa --version 2000.",
-            )
+        preprocessing_infos: list[str] = []
+        preprocessing_warnings: list[str] = []
+        modified = False
 
-        region_result = explode_regions_in_drawing(doc)
-        if region_result.regions_total == 0:
-            return self._run_direct(
+        if ignore_reinforcement:
+            filter_result = strip_reinforcement(doc)
+            preprocessing_infos.extend(filter_result.infos)
+            preprocessing_warnings.extend(filter_result.warnings)
+            if filter_result.removed_count > 0:
+                modified = True
+
+        if explode_regions:
+            acis_3d = find_acis_3d_entities(doc.modelspace())
+            if acis_3d:
+                summary = ", ".join(f"{etype} ({count})" for etype, count in acis_3d.items())
+                return self._error(
+                    request,
+                    f"El plano contiene entidades ACIS 3D no descomponibles a 2D ({summary}) "
+                    f"incompatibles con DWG >= 2004 ({target_version.value}). Usa --version 2000.",
+                )
+
+            region_result = explode_regions_in_drawing(doc)
+            if region_result.regions_failed > 0:
+                return self._error(
+                    request,
+                    f"No se pudieron descomponer {region_result.regions_failed} entidad(es) "
+                    f"REGION a contornos 2D para DWG >= 2004 ({target_version.value}). "
+                    "Usa --version 2000 (AC1015).",
+                )
+            if region_result.regions_total > 0:
+                preprocessing_infos.extend(region_result.infos)
+                preprocessing_warnings.extend(region_result.warnings)
+                modified = True
+
+        if not modified:
+            direct_result = self._run_direct(
                 request=request,
                 input_path=request.source_path,
                 output_path=temp_output_path,
-                target_format=CadFormat.DWG,
+                target_format=request.target_format,
                 target_version=target_version,
             )
+            if (preprocessing_warnings or preprocessing_infos) and direct_result.status != ConversionStatus.ERROR:
+                combined_infos = [*preprocessing_infos, *direct_result.infos]
+                combined_warnings = [*preprocessing_warnings, *direct_result.warnings]
+                status = ConversionStatus.WARNING if combined_warnings else ConversionStatus.OK
+                return ConversionResult(
+                    request=request,
+                    status=status,
+                    engine_name=direct_result.engine_name,
+                    engine_version=direct_result.engine_version,
+                    infos=combined_infos,
+                    warnings=combined_warnings,
+                )
+            return direct_result
 
-        if region_result.regions_failed > 0:
-            return self._error(
-                request,
-                f"No se pudieron descomponer {region_result.regions_failed} entidad(es) "
-                f"REGION a contornos 2D para DWG >= 2004 ({target_version.value}). "
-                "Usa --version 2000 (AC1015).",
-            )
-
-        exploded_dxf = temp_output_path.parent / f"{temp_output_path.stem}_exploded.dxf"
+        processed_dxf = temp_output_path.parent / f"{temp_output_path.stem}_preprocessed.dxf"
         try:
-            doc.saveas(exploded_dxf)
+            doc.saveas(processed_dxf)
             final_step = self._run_direct(
                 request=request,
-                input_path=exploded_dxf,
+                input_path=processed_dxf,
                 output_path=temp_output_path,
-                target_format=CadFormat.DWG,
+                target_format=request.target_format,
                 target_version=target_version,
             )
         finally:
-            if exploded_dxf.exists():
-                exploded_dxf.unlink()
+            if processed_dxf.exists():
+                processed_dxf.unlink()
 
+        combined_infos = [
+            *prior_infos,
+            *preprocessing_infos,
+            *final_step.infos,
+        ]
         combined_warnings = [
             *prior_warnings,
-            *region_result.warnings,
+            *preprocessing_warnings,
             *final_step.warnings,
         ]
         if final_step.status == ConversionStatus.ERROR:
@@ -269,15 +319,18 @@ class DwgEngine:
                 status=ConversionStatus.ERROR,
                 engine_name=final_step.engine_name,
                 engine_version=final_step.engine_version,
+                infos=combined_infos,
                 warnings=combined_warnings,
                 error=final_step.error,
             )
 
+        status = ConversionStatus.WARNING if combined_warnings else ConversionStatus.OK
         return ConversionResult(
             request=request,
-            status=ConversionStatus.WARNING,
+            status=status,
             engine_name=final_step.engine_name,
             engine_version=final_step.engine_version,
+            infos=combined_infos,
             warnings=combined_warnings,
         )
 
@@ -300,9 +353,11 @@ class DwgEngine:
                 collision_policy=request.collision_policy,
                 timeout_seconds=request.timeout_seconds,
                 explode_regions=request.explode_regions,
+                ignore_reinforcement=request.ignore_reinforcement,
             )
             step2 = self._dxf_engine.convert(dxf_request, temp_output_path)
 
+        combined_infos = [*step1.infos, *step2.infos]
         combined_warnings = [*step1.warnings, *step2.warnings]
         if step2.status == ConversionStatus.ERROR:
             return ConversionResult(
@@ -310,6 +365,7 @@ class DwgEngine:
                 status=ConversionStatus.ERROR,
                 engine_name=f"{self.name}+{self._dxf_engine.name}",
                 engine_version=f"{step1.engine_version}+{self._dxf_engine.version}",
+                infos=combined_infos,
                 warnings=combined_warnings,
                 error=step2.error,
             )
@@ -320,6 +376,7 @@ class DwgEngine:
             status=status,
             engine_name=f"{self.name}+{self._dxf_engine.name}",
             engine_version=f"{step1.engine_version}+{self._dxf_engine.version}",
+            infos=combined_infos,
             warnings=combined_warnings,
         )
 
@@ -375,7 +432,7 @@ class DwgEngine:
             )
 
         self.version = parsed.acadsharp_version
-        filtered_warnings = self._filter_non_graphical_warnings(parsed.warnings)
+        filtered_warnings, adapter_infos = self._classify_adapter_warnings(parsed.warnings)
 
         if not parsed.ok or proc.returncode != 0:
             error_msg = parsed.error or proc.stderr.strip() or "Error desconocido en dwgconv."
@@ -384,6 +441,7 @@ class DwgEngine:
                 status=ConversionStatus.ERROR,
                 engine_name=self.name,
                 engine_version=parsed.acadsharp_version,
+                infos=adapter_infos,
                 warnings=filtered_warnings,
                 error=error_msg,
             )
@@ -394,6 +452,7 @@ class DwgEngine:
                 status=ConversionStatus.ERROR,
                 engine_name=self.name,
                 engine_version=parsed.acadsharp_version,
+                infos=adapter_infos,
                 warnings=filtered_warnings,
                 error="dwgconv finalizó correctamente pero el archivo de salida está vacío.",
             )
@@ -404,21 +463,61 @@ class DwgEngine:
             status=status,
             engine_name=self.name,
             engine_version=parsed.acadsharp_version,
+            infos=adapter_infos,
             warnings=filtered_warnings,
         )
 
-    @staticmethod
-    def _filter_non_graphical_warnings(warnings: list[str]) -> list[str]:
-        kept: list[str] = []
+    @classmethod
+    def _classify_adapter_warnings(cls, warnings: list[str]) -> tuple[list[str], list[str]]:
+        kept_warnings: list[str] = []
+        infos: list[str] = []
         for warning in warnings:
             if (
                 any(token in warning for token in _NON_GRAPHICAL_NOISE_TOKENS)
                 or ("Entry not found " in warning and " for dictionary " in warning)
             ):
                 logger.debug("ACadSharp aviso no gráfico filtrado: %s", warning)
+            elif "para compatibilidad DWG." in warning:
+                cleaned = warning.removeprefix("[Warning] ").strip()
+                infos.append(cleaned)
             else:
-                kept.append(warning)
-        return kept
+                kept_warnings.append(cls._localize_adapter_message(warning))
+        return kept_warnings, infos
+
+    @staticmethod
+    def _localize_adapter_message(message: str) -> str:
+        text = message.strip()
+        prefix_map = (
+            ("[Warning] ", "[Aviso] "),
+            ("[NotImplemented] ", "[No implementado] "),
+            ("[NotSupported] ", "[No soportado] "),
+        )
+        for en_prefix, es_prefix in prefix_map:
+            if text.startswith(en_prefix):
+                text = es_prefix + text[len(en_prefix) :]
+                break
+
+        replacements = (
+            ("Entity type ", "Tipo de entidad "),
+            ("Object type ", "Tipo de objeto "),
+            ("DwgObject ", "Objeto DWG "),
+            ("Entity ", "Entidad "),
+            ("Error reading ", "Error al leer "),
+            ("Error writing ", "Error al escribir "),
+            ("Could not ", "No se pudo "),
+            ("is not implemented", "no está implementado"),
+            ("not implemented", "no implementado"),
+            ("is not supported", "no está soportado"),
+            ("not supported", "no soportado"),
+            ("not found", "no encontrado"),
+            ("has been skipped", "se ha omitido"),
+            ("for version ", "para la versión "),
+            ("in version ", "en la versión "),
+        )
+        for en_phrase, es_phrase in replacements:
+            if en_phrase in text:
+                text = text.replace(en_phrase, es_phrase)
+        return text
 
     def _resolve_adapter_command(self) -> tuple[list[str] | None, str | None]:
         exe_path = self._resolve_exe_path()

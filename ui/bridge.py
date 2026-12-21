@@ -410,6 +410,13 @@ class CadBridge:
             else (profile.explode_regions if profile is not None else False)
         )
 
+        ignore_reinf_raw = payload.get("ignore_reinforcement")
+        ignore_reinforcement = (
+            bool(ignore_reinf_raw)
+            if isinstance(ignore_reinf_raw, bool)
+            else (profile.ignore_reinforcement if profile is not None else False)
+        )
+
         workers_raw = int(payload.get("max_workers", 4))
         max_workers = max(1, min(8, workers_raw))
         timeout_seconds = profile.timeout_seconds if profile is not None else 60.0
@@ -423,6 +430,7 @@ class CadBridge:
                 collision_policy=collision_policy,
                 timeout_seconds=timeout_seconds,
                 explode_regions=explode_regions,
+                ignore_reinforcement=ignore_reinforcement,
                 recursive=bool(payload.get("recursive", False)),
                 preserve_tree=bool(payload.get("preserve_tree", False)),
                 max_workers=max_workers,
@@ -439,6 +447,7 @@ class CadBridge:
             "target_version": profile.target_version.value if profile.target_version else None,
             "collision_policy": profile.collision_policy.value,
             "explode_regions": profile.explode_regions,
+            "ignore_reinforcement": profile.ignore_reinforcement,
             "timeout_seconds": profile.timeout_seconds,
         }
 
@@ -452,6 +461,7 @@ class CadBridge:
             "duration_seconds": round(result.duration_seconds, 3),
             "engine_name": result.engine_name,
             "engine_version": result.engine_version,
+            "infos": result.infos,
             "warnings": result.warnings,
             "error": result.error,
         }

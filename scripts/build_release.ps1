@@ -74,12 +74,19 @@ $isccPath = Resolve-ToolPath -Name "ISCC.exe" -FallbackPaths @(
 if (-not $isccPath) {
     throw "No se encontró ISCC.exe (Inno Setup 6). Instálalo o añádelo al PATH."
 }
-& $isccPath "installer\hetmo_converter.iss"
+$issPath = Join-Path $RepoRoot "installer\hetmo_converter.iss"
+& $isccPath $issPath
 if ($LASTEXITCODE -ne 0) {
     throw "Falló Inno Setup (código $LASTEXITCODE)."
 }
 
-$installerPath = Join-Path $RepoRoot "dist_installer\HetmoConversorCAD-Setup-1.0.0.exe"
+$versionMatch = Select-String -Path $issPath -Pattern '^\s*#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
+if (-not $versionMatch) {
+    throw "No se pudo leer #define MyAppVersion en $issPath."
+}
+$appVersion = $versionMatch.Matches[0].Groups[1].Value
+
+$installerPath = Join-Path $RepoRoot "dist_installer\HetmoConversorCAD-Setup-$appVersion.exe"
 if (-not (Test-Path $installerPath)) {
     throw "No se encontró el instalador esperado en: $installerPath"
 }

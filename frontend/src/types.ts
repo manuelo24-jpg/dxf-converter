@@ -10,6 +10,7 @@ export interface ProfileItem {
   target_version: string | null;
   collision_policy: CollisionPolicy;
   explode_regions: boolean;
+  ignore_reinforcement: boolean;
   timeout_seconds: number;
 }
 
@@ -28,6 +29,7 @@ export interface ConversionResultItem {
   duration_seconds: number;
   engine_name: string;
   engine_version: string;
+  infos: string[];
   warnings: string[];
   error: string | null;
 }
@@ -65,6 +67,7 @@ export interface StartBatchPayload {
   target_version: string | null;
   collision_policy: CollisionPolicy;
   explode_regions: boolean;
+  ignore_reinforcement: boolean;
   recursive: boolean;
   preserve_tree: boolean;
   max_workers: number;

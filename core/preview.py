@@ -233,6 +233,7 @@ def _render_dxf_preview(dxf_path: Path, *, source_format: str) -> PreviewData:
         warnings.append("El espacio modelo está vacío.")
     else:
         region_result = extract_region_edges_to_msp(msp, remove_regions=False)
+        warnings.extend(region_result.infos)
         warnings.extend(region_result.warnings)
 
         acis_3d = find_acis_3d_entities(msp)

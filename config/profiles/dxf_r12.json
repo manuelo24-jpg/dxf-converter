@@ -5,5 +5,6 @@
   "target_version": "R12",
   "collision_policy": "rename",
   "explode_regions": true,
+  "ignore_reinforcement": true,
   "timeout_seconds": 60.0
 }

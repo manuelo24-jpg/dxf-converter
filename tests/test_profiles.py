@@ -14,6 +14,7 @@ def test_bundled_profiles_load_validly() -> None:
     emf = load_profile("emf_ventanas")
     assert emf.target_format == CadFormat.EMF
     assert emf.target_version is None
+    assert emf.ignore_reinforcement is True
     assert emf.emf_options is not None
     assert emf.emf_options.background_policy == BackgroundPolicy.WHITE
     assert emf.emf_options.color_policy == ColorPolicy.BLACK
@@ -22,16 +23,19 @@ def test_bundled_profiles_load_validly() -> None:
     assert dwg2000.target_format == CadFormat.DWG
     assert dwg2000.target_version == CadVersion.V2000
     assert dwg2000.explode_regions is False
+    assert dwg2000.ignore_reinforcement is True
 
     dwg2018 = load_profile("dwg_2018_explode")
     assert dwg2018.target_format == CadFormat.DWG
     assert dwg2018.target_version == CadVersion.V2018
     assert dwg2018.explode_regions is True
+    assert dwg2018.ignore_reinforcement is True
 
     r12 = load_profile("dxf_r12")
     assert r12.target_format == CadFormat.DXF
     assert r12.target_version == CadVersion.R12
     assert r12.explode_regions is True
+    assert r12.ignore_reinforcement is True
 
 
 def test_load_custom_profile_by_path(tmp_path: Path) -> None:

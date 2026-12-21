@@ -27,6 +27,7 @@ interface OutputConfigProps {
   targetVersion: string;
   collisionPolicy: CollisionPolicy;
   explodeRegions: boolean;
+  ignoreReinforcement: boolean;
   workers: number;
   outputDir: string;
   showAdvanced: boolean;
@@ -37,6 +38,7 @@ interface OutputConfigProps {
   onVersionChange: (ver: string) => void;
   onCollisionChange: (policy: CollisionPolicy) => void;
   onExplodeRegionsChange: (value: boolean) => void;
+  onIgnoreReinforcementChange: (value: boolean) => void;
   onWorkersChange: (value: number) => void;
   onOutputDirChange: (value: string) => void;
   onPickOutputDir: () => void;
@@ -49,6 +51,7 @@ export function OutputConfig({
   targetVersion,
   collisionPolicy,
   explodeRegions,
+  ignoreReinforcement,
   workers,
   outputDir,
   showAdvanced,
@@ -59,6 +62,7 @@ export function OutputConfig({
   onVersionChange,
   onCollisionChange,
   onExplodeRegionsChange,
+  onIgnoreReinforcementChange,
   onWorkersChange,
   onOutputDirChange,
   onPickOutputDir,
@@ -117,7 +121,8 @@ export function OutputConfig({
                 )}
               </div>
               <span className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">
-                {profile.explode_regions ? "Explode REGION · " : ""}
+                {profile.explode_regions ? "REGION 2D · " : ""}
+                {profile.ignore_reinforcement ? "Sin refuerzo · " : ""}
                 {profile.target_format.toUpperCase()}
                 {profile.target_version ? ` ${profile.target_version}` : ""}
               </span>
@@ -173,7 +178,7 @@ export function OutputConfig({
           </label>
 
           <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
-            Workers ({workers})
+            Hilos ({workers})
             <input
               type="number"
               min={1}
@@ -195,6 +200,17 @@ export function OutputConfig({
             />
             Descomponer entidades ACIS <code className="text-[11px]">REGION</code> a contornos 2D
             (necesario para DWG ≥ 2004 y DXF R12)
+          </label>
+
+          <label className="col-span-full inline-flex cursor-pointer items-center gap-2 pt-0.5 text-xs text-slate-700 select-none">
+            <input
+              type="checkbox"
+              checked={ignoreReinforcement}
+              disabled={running}
+              onChange={(e) => onIgnoreReinforcementChange(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 accent-hetmo"
+            />
+            Ignorar refuerzo (capas/líneas discontinuas)
           </label>
         </div>
       )}
